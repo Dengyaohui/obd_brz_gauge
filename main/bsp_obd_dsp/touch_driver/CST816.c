@@ -233,6 +233,22 @@ void Touch_Init(void)
     }
 
     static i2c_master_bus_handle_t s_touch_bus = NULL;
+#if CONFIG_OBD_TOUCH_SHARED_I2C_BUS
+    /* ESP32-S3-Touch-LCD-1.85C: the CST816 sits on the GPIO10/11 system bus next to
+     * the TCA9554 expander, so reuse the handle created by I2C_Init(). Opening a
+     * second master on these pins would fail (port busy), and the Rev2.0 pinout
+     * (GPIO1/3) never answers on this board. */
+    if (s_touch_bus == NULL) {
+        s_touch_bus = I2C_GetBusHandle();
+        if (s_touch_bus == NULL) {
+            ESP_LOGE("TOUCH", "system I2C bus not ready (I2C_Init must run before Touch_Init)");
+            tp = NULL;
+            return;
+        }
+        ESP_LOGI("TOUCH", "touch shares the system I2C bus (SDA=%d SCL=%d)",
+                 I2C_Touch_SDA_IO, I2C_Touch_SCL_IO);
+    }
+#else
     if (s_touch_bus == NULL) {
         i2c_master_bus_config_t touch_bus_cfg = {
             .clk_source = I2C_CLK_SRC_DEFAULT,
@@ -253,6 +269,7 @@ void Touch_Init(void)
         ESP_LOGI("TOUCH", "touch I2C bus ready (port=%d SDA=%d SCL=%d)",
                  I2C_Touch_PORT, I2C_Touch_SDA_IO, I2C_Touch_SCL_IO);
     }
+#endif
 
     esp_lcd_touch_config_t tp_cfg = {
         .x_max = EXAMPLE_LCD_WIDTH,

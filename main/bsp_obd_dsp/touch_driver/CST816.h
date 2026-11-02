@@ -43,6 +43,21 @@ esp_err_t esp_lcd_touch_new_i2c_cst816(i2c_master_bus_handle_t i2c_bus, const es
 #define I2C_Touch_INT_IO            41              /*!< GPIO number used for I2C master data  */
 #define I2C_Touch_RST_IO            40              /*!< GPIO number used for I2C master clock */
 #define I2C_Touch_PORT              1               /*!< dedicated I2C controller for the touch panel */
+#elif CONFIG_OBD_TOUCH_SHARED_I2C_BUS
+/* ESP32-S3-Touch-LCD-1.85C.
+ *
+ * Same LCD pinout as the 1.85/Rev2.0, but the CST816 is NOT on its own bus: it
+ * hangs on the GPIO10/11 system bus together with the TCA9554 expander
+ * (SCL=GPIO10, SDA=GPIO11, 400 kHz), with INT=GPIO4 and reset still routed
+ * through TCA9554 EXIO1. Matches the official Waveshare 1.85C demo
+ * (Touch_Driver/CST816.h: I2C_Touch_SDA_IO 11, I2C_Touch_SCL_IO 10,
+ * I2C_Touch_MASTER_NUM 0). Because the bus already exists, Touch_Init() reuses
+ * I2C_GetBusHandle() instead of creating a second master on these pins. */
+#define I2C_Touch_SDA_IO            11              /*!< GPIO number used for I2C master data  */
+#define I2C_Touch_SCL_IO            10              /*!< GPIO number used for I2C master clock */
+#define I2C_Touch_INT_IO            4               /*!< GPIO number used for the touch interrupt */
+#define I2C_Touch_RST_IO            -1              /*!< not a GPIO: reset goes through EXIO1 */
+#define I2C_Touch_PORT              0               /*!< shared system I2C controller */
 #else
 /* Waveshare ESP32-S3-Touch-LCD-1.85 (Rev2.0).
  *
