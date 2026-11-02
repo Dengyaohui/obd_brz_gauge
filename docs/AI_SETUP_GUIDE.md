@@ -125,15 +125,44 @@ http://127.0.0.1:3080
 | 固件工程 | BLE OBD 仪表，ESP-IDF 工程 |
 | **ESP-IDF 版本** | **v5.5.3**（不要用其它版本，配置和组件已按此版本调好） |
 | 目标芯片 | ESP32-S3（16MB Flash / 8MB PSRAM） |
-| 开发板 | **Waveshare ESP32-S3-Touch-LCD-1.85 Rev2.0**（360×360 圆屏） |
+| 开发板 | Waveshare ESP32-S3-Touch-LCD-1.85（360×360 圆屏，ST77916 + CST816 触摸） |
 | 建议工程路径 | `%USERPROFILE%\obd_brz_gauge` |
 | 建议 ESP-IDF 路径 | `%USERPROFILE%\esp\esp-idf`（`tools\idf.ps1` 会自动识别这个位置） |
 
-### ⚠️ 板型必须确认
+### ⚠️ 硬件版本：不要猜，要验证
 
-必须确认是 **1.85 Rev2.0**（普通版）。**1.85B / 1.85C 不通用**——它们的触摸引脚不同，烧进去触摸会失灵。
+工程通过 Kconfig 的一个选项支持**三种硬件**，引脚和初始化序列都不同。**不要根据板子名字去断言**——同一型号族有多个批次，实测才是准的。
 
-如果用户说不清型号，请在烧录后做触摸验证；若屏幕正常但触摸完全无反应，优先怀疑板型不对。
+| 选项（menuconfig → OBD DSP Configuration → OBD display hardware version） | 触摸 / 外设差异 |
+|---|---|
+| `V1: Waveshare ESP32-S3-Touch-LCD-1.85`（**Kconfig 默认值**） | 触摸 SDA=GPIO1、SCL=GPIO3；复位经 TCA9554 的 EXIO1。板上有 TCA9554 IO 扩展 + ADS1115 油压 ADC |
+| `V2: New board A` | 触摸 SDA=GPIO7、SCL=GPIO8、RST=GPIO40、INT=GPIO41（直连 GPIO）。**无 TCA9554 / ADS1115**。ST77916 用 v1 初始化序列 |
+| `V3: New board B` | 引脚同 V2。ST77916 用 v2 初始化序列 |
+
+**正确做法：**
+
+1. **先按当前配置（默认 V1）编译烧录**
+2. 让用户实测：
+   - 屏幕正常 + 触摸正常 → **配置正确，不要动**
+   - 屏幕花屏 / 全黑，或触摸完全无反应 → **硬件版本不对**，换下一档重试
+3. 换档方法：
+
+```powershell
+Push-Location $proj
+.\tools\idf.ps1 menuconfig
+# 路径：OBD DSP Configuration → OBD display hardware version
+#      选 V2 或 V3 → 保存退出（按 S 再按 Enter，或 ESC 后选 Yes）
+.\tools\idf.ps1 build
+.\tools\idf.ps1 -p COMx flash
+Pop-Location
+```
+
+> 临时验证也可以直接改 `sdkconfig`：把 `CONFIG_OBD_HW_VERSION_V1_WAVESHARE=y` 换成
+> `CONFIG_OBD_HW_VERSION_V2_NEW=y` 或 `CONFIG_OBD_HW_VERSION_V3_NEW=y`，然后重新 build。
+> 但**优先用 menuconfig**，直接改文本更容易出错。
+
+**不要做**：不要因为"板子上写着 1.85C"就自动假定某一档——按上面的实测流程走。
+如果三档都试过仍然花屏/无触摸，停下来，让用户联系仓库主人，并把现象（花屏样式、触摸是否有任何反应）如实报告。
 
 ---
 
@@ -379,7 +408,7 @@ Done
 2. 用手指滑动，能切换页面吗？
 3. 屏幕上有没有红色小字 `NO SIGNAL`？（**这是正常的**——没连 OBD 适配器时就会显示）
 
-如果屏幕黑/花屏 → 回到"板型必须确认"那一节，很可能是 1.85B/C。
+如果屏幕黑/花屏 → 回到"硬件版本"那一节，换一档 `OBD display hardware version` 重试。
 如果屏幕正常但触摸没反应 → 同上，优先怀疑板型。
 
 同时你可以在串口日志里核对（可选，最好在用户看屏幕时并行做）：
@@ -418,7 +447,7 @@ TOUCH: Touch init SUCCESS
 - ❌ 每次删除/移动文件前，先打印并确认**绝对路径**确实是目标路径
 
 **遇到不确定就停下来问用户**，尤其是：
-- 板型不确定（1.85 vs 1.85B/C）
+- 硬件版本不确定（三档都试过仍花屏/无触摸）
 - 有多个串口
 - 要下载超过 2GB 的东西（先告知耗时）
 - 需要用户做物理操作（插板子、按 BOOT/RST）
