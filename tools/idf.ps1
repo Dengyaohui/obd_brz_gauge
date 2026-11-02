@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     ESP-IDF 环境一键封装：加载 esp-idf 的 PowerShell 配置，然后把参数原样转给 idf.py。
 
@@ -116,6 +116,24 @@ if ($needsPort -and -not $hasPort) {
         Write-Host "检测到多个串口: $($ports -join ', ')" -ForegroundColor Yellow
         Write-Host '请用 -p COMx 明确指定，例如: .\tools\idf.ps1 -p COM5 flash' -ForegroundColor Yellow
     }
+}
+
+# ---------------------------------------------------------------------------
+#  本地配置覆盖（不进仓库）
+#
+#  存在 sdkconfig.defaults.local 时，把它一起传给 ESP-IDF。用途：不同人的开发板
+#  硬件版本不同（见 menuconfig 里的 OBD display hardware version），而 sdkconfig
+#  是 gitignore 的、机器本地生成——一旦 sdkconfig 被重建，menuconfig 里的选择就会
+#  悄悄退回默认值。把这个选择写进 sdkconfig.defaults.local 就能长期生效，且不影响别人。
+#
+#  注意 SDKCONFIG_DEFAULTS 是**替换**默认列表而不是追加，所以必须显式带上
+#  sdkconfig.defaults；目标专属的 sdkconfig.defaults.esp32s3 ESP-IDF 会自动附加
+#  （已实测：蓝牙栈大小 / PSRAM / 16MB Flash 这些配置都还在）。
+# ---------------------------------------------------------------------------
+$localDefaults = Join-Path $repoRoot 'sdkconfig.defaults.local'
+if (Test-Path $localDefaults) {
+    $env:SDKCONFIG_DEFAULTS = 'sdkconfig.defaults;sdkconfig.defaults.local'
+    Write-Host '使用本地配置覆盖: sdkconfig.defaults.local' -ForegroundColor DarkGray
 }
 
 # ---------------------------------------------------------------------------

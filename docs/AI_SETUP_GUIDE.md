@@ -129,40 +129,48 @@ http://127.0.0.1:3080
 | 建议工程路径 | `%USERPROFILE%\obd_brz_gauge` |
 | 建议 ESP-IDF 路径 | `%USERPROFILE%\esp\esp-idf`（`tools\idf.ps1` 会自动识别这个位置） |
 
-### ⚠️ 硬件版本：不要猜，要验证
+### ⚠️ 硬件版本：必须按实测确定，不要按型号猜
 
-工程通过 Kconfig 的一个选项支持**三种硬件**，引脚和初始化序列都不同。**不要根据板子名字去断言**——同一型号族有多个批次，实测才是准的。
+工程通过一个 Kconfig 选项支持**三种硬件**，触摸引脚和 LCD 初始化序列都不同。**不要根据板子上的型号就断言该用哪一档**——同一型号族有多个批次。
 
-| 选项（menuconfig → OBD DSP Configuration → OBD display hardware version） | 触摸 / 外设差异 |
-|---|---|
-| `V1: Waveshare ESP32-S3-Touch-LCD-1.85`（**Kconfig 默认值**） | 触摸 SDA=GPIO1、SCL=GPIO3；复位经 TCA9554 的 EXIO1。板上有 TCA9554 IO 扩展 + ADS1115 油压 ADC |
-| `V2: New board A` | 触摸 SDA=GPIO7、SCL=GPIO8、RST=GPIO40、INT=GPIO41（直连 GPIO）。**无 TCA9554 / ADS1115**。ST77916 用 v1 初始化序列 |
-| `V3: New board B` | 引脚同 V2。ST77916 用 v2 初始化序列 |
+| 档位 | 触摸引脚 | 板载外设 | LCD 初始化 |
+|---|---|---|---|
+| `V1`（**Kconfig 默认值**） | SDA=GPIO1、SCL=GPIO3；复位经 TCA9554 的 EXIO1 | 有 TCA9554 + ADS1115 油压 ADC | ST77916 v2 序列 |
+| `V2` | SDA=GPIO7、SCL=GPIO8、RST=GPIO40、INT=GPIO41（直连 GPIO） | **无** TCA9554 / ADS1115 | ST77916 v1 序列 |
+| `V3` | 同 V2 | **无** TCA9554 / ADS1115 | ST77916 v2 序列 |
 
-**正确做法：**
+**经验对应关系（仅供起点，最终以实测为准）**：
 
-1. **先按当前配置（默认 V1）编译烧录**
-2. 让用户实测：
-   - 屏幕正常 + 触摸正常 → **配置正确，不要动**
-   - 屏幕花屏 / 全黑，或触摸完全无反应 → **硬件版本不对**，换下一档重试
-3. 换档方法：
+- 板子是 **Waveshare ESP32-S3-Touch-LCD-1.85**（无 C） → 通常 **V1**
+- 板子是 **1.85C** → 通常 **V2 或 V3**（先试 V2，不行再 V3）
+
+**切换方法：用工程自带的脚本（推荐）**
 
 ```powershell
 Push-Location $proj
-.\tools\idf.ps1 menuconfig
-# 路径：OBD DSP Configuration → OBD display hardware version
-#      选 V2 或 V3 → 保存退出（按 S 再按 Enter，或 ESC 后选 Yes）
+.\tools\set_hw_version.ps1 V2      # 或 V3 / V1
 .\tools\idf.ps1 build
 .\tools\idf.ps1 -p COMx flash
 Pop-Location
 ```
 
-> 临时验证也可以直接改 `sdkconfig`：把 `CONFIG_OBD_HW_VERSION_V1_WAVESHARE=y` 换成
-> `CONFIG_OBD_HW_VERSION_V2_NEW=y` 或 `CONFIG_OBD_HW_VERSION_V3_NEW=y`，然后重新 build。
-> 但**优先用 menuconfig**，直接改文本更容易出错。
+这个脚本会把选择写进 `sdkconfig.defaults.local`（**本地文件、不进仓库**），
+所以以后即使 `sdkconfig` 被重建、或者用户跑一次"一键更新"拉了新代码，
+**这个硬件版本选择也不会丢**。
 
-**不要做**：不要因为"板子上写着 1.85C"就自动假定某一档——按上面的实测流程走。
-如果三档都试过仍然花屏/无触摸，停下来，让用户联系仓库主人，并把现象（花屏样式、触摸是否有任何反应）如实报告。
+> 备选：`.\tools\idf.ps1 menuconfig` → `OBD DSP Configuration` → `OBD display hardware version`。
+> 效果一样，但 menuconfig 的选择只存在 `sdkconfig` 里，重建时会退回默认值，
+> 所以**优先用 `set_hw_version.ps1`**。
+
+**验证流程：**
+
+1. 先选一档（1.85 → V1；1.85C → 先 V2），编译烧录
+2. 让用户实测：
+   - 屏幕正常 + 触摸正常 → **对了，不要动**
+   - 屏幕花屏 / 全黑，或触摸完全无反应 → **换下一档**（1.85C 就在 V2 ↔ V3 之间试）
+3. 三档都试过仍然不对 → 停下来报告，不要反复重烧
+
+**不要做**：不要因为板子上印着 "1.85" 或 "1.85C" 就直接下结论；不要跳过实测。
 
 ---
 
@@ -352,6 +360,29 @@ Project build complete.
 ---
 
 ### P6 · 烧录
+
+#### 6.0 先确认板子型号，设置硬件版本（**不要跳过**）
+
+编译产物里写死了触摸引脚和 LCD 初始化序列，选错就会花屏或没触摸。
+这块板子有两个常见型号，**硬件不同**：
+
+**问用户一句**："你板子上印的型号是 `ESP32-S3-Touch-LCD-1.85`，还是 `...1.85C`？"
+
+| 用户回答 | 执行 |
+|---|---|
+| `1.85`（不带 C） | `.\tools\set_hw_version.ps1 V1` |
+| `1.85C` | `.\tools\set_hw_version.ps1 V2`（如果烧完花屏/没触摸，改成 `V3` 重试） |
+| 说不清 / 不认识 | 先用 `V1` 烧，然后按 P7 的现象判断，再按需切换 |
+
+```powershell
+Push-Location $proj
+.\tools\set_hw_version.ps1 V2        # 换成 V1 / V3
+.\tools\idf.ps1 build                # 改过版本必须重新编译
+Pop-Location
+```
+
+> 这个脚本把选择写进 `sdkconfig.defaults.local`（本地文件、不进仓库），
+> 所以以后 `sdkconfig` 重建或拉新代码都不会丢。
 
 #### 6.1 找到串口
 

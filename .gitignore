@@ -39,3 +39,5 @@ pid_can_summary.csv
 tools/probe_log
 tools/elm_pids
 tools/pids_full.csv
+# 本机硬件版本覆盖（tools/set_hw_version.ps1 生成，不进仓库）
+sdkconfig.defaults.local
