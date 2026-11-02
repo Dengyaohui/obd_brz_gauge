@@ -23,6 +23,20 @@ menu "OBD DSP Configuration"
             bool "V3: New board B (ST77916 v2 init, direct GPIO, no TCA9554/ADS1115)"
     endchoice
 
+    config OBD_TOUCH_SHARED_I2C_BUS
+        bool "Touch panel shares the system I2C bus (ESP32-S3-Touch-LCD-1.85C)"
+        default n
+        help
+            On the ESP32-S3-Touch-LCD-1.85C the CST816 touch controller is NOT on a
+            dedicated bus: it shares the system I2C bus with the TCA9554 expander
+            (SCL=GPIO10, SDA=GPIO11), INT=GPIO4, reset via TCA9554 EXIO1. The plain
+            ESP32-S3-Touch-LCD-1.85 / Rev2.0 gives the panel its own GPIO1/GPIO3 bus.
+
+            Enable this together with hardware version V1 (the LCD pinout is the
+            same for both boards) when the serial log shows
+            "TOUCH: touch I2C bus ready ... SDA=1 SCL=3" followed by
+            "CST816: ... I2C read failed" and the screen works but touch does not.
+
     config OBD_RS485_BRAKE_TEMP_ENABLE
         bool "Enable the RS485 brake-temperature sensor task"
         default n
