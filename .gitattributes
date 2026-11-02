@@ -1,0 +1,56 @@
+# ============================================================================
+#  .gitattributes —— 统一换行符与二进制识别
+#
+#  为什么需要：
+#    Git 在 Windows 上默认会把文本文件按 CRLF 检出/存储规则处理，而这个仓库
+#    会被两个人（可能 Git 配置不同）同时使用。一旦两边的 core.autocrlf 不一致，
+#    就会出现"我只改了一行，但 git 显示几百个文件都被修改"的情形，diff 完全没法看。
+#    在这里显式规定，两个人都按同一套规则走。
+#
+#  规则：
+#    * text=auto eol=lf —— 仓库里和工作区都统一用 LF。
+#                         不加 eol 的话 git 会按平台把工作区改写成 CRLF，
+#                         每次 add 都刷一堆 "LF will be replaced by CRLF" 警告，
+#                         两台机器之间也容易出现无意义的全文件 diff。
+#    *.cmd/*.bat      —— 批处理文件强制 CRLF。cmd.exe 对 LF 结尾的批处理在
+#                        某些情况下（标签/goto）行为不可靠，不能省这一步。
+#    *.ps1            —— Windows 上用 CRLF 更符合习惯（PowerShell 两者都支持）
+#    二进制           —— 标记后 git 不会再尝试做行尾转换或合并
+# ============================================================================
+
+* text=auto eol=lf
+
+*.c    text
+*.h    text
+*.cpp  text
+*.py   text
+*.md   text
+*.toml text
+*.json text
+*.csv  text
+*.txt  text
+*.yml  text
+*.cmake text
+CMakeLists.txt text
+
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+
+# ---- 二进制：禁止任何文本转换 ----------------------------------------------
+*.bin  binary
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.webp binary
+*.ico  binary
+*.apk  binary
+*.pdf  binary
+*.stl  binary
+*.stp  binary
+*.ttf  binary
+*.ttc  binary
+*.otf  binary
+*.zip  binary
+*.7z   binary

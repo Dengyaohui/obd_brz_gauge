@@ -1,0 +1,41 @@
+# 注意：.gitignore 不支持"行尾注释"。# 后面的内容会被当作模式的一部分，
+# 所以所有注释必须单独成行，否则那条规则会静默失效。
+
+# ---- ESP-IDF 构建产物 -------------------------------------------------------
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+# build 时由 spiffs_create_partition_image 重新生成
+bootmedia.bin
+.spiffs_build/
+
+# ---- 依赖 / 工具缓存 --------------------------------------------------------
+# 只有重新生成中文字体(gen_cjk_font.py)才需要，npm install 可重建
+node_modules/
+__pycache__/
+*.pyc
+.vscode/
+.qwen/
+.DS_Store
+**/.DS_Store
+
+# ---- 不该进仓库的大文件 / 生成物 -------------------------------------------
+# model/ 是 3D 打印用的 STL/STEP（约 28MB），与固件编译无关
+model/
+# firmware/ 是 tools/gen_release.py 打出来的 OTA 发布包（约 12MB），随时可从源码重建
+firmware/
+# 本地生成的字体预览图
+tools/_fonttest/
+# PC 模拟器的构建目录（见 sim/README.md）
+sim/build/
+# 模拟器用的便携 GCC（约 264MB 压缩 + 解压后约 1GB），由 sim/setup_toolchain.ps1 下载
+sim/toolchain/
+
+# ---- 中间文件 --------------------------------------------------------------
+main/SAX0AC BC CC.pdf
+# generated PID probe artifacts (from tools/analyze_proble.py)
+pid_can_summary.csv
+tools/probe_log
+tools/elm_pids
+tools/pids_full.csv
