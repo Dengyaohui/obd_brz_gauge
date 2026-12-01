@@ -2,6 +2,7 @@
 #include "bsp_obd_dsp/exio/TCA9554PWR.h"
 #include "bsp_obd_dsp/lcd_driver/ST77916.h"
 #include "bsp_obd_dsp/i2c_driver/I2C_Driver.h"
+#include "driver/i2c_master.h"      /* i2c_master_probe() for the 1.85 / 1.85C auto-detect */
 
 #define POINT_NUM_MAX       (1)
 
@@ -250,24 +251,46 @@ void Touch_Init(void)
     }
 #else
     if (s_touch_bus == NULL) {
-        i2c_master_bus_config_t touch_bus_cfg = {
-            .clk_source = I2C_CLK_SRC_DEFAULT,
-            .i2c_port = I2C_Touch_PORT,
-            .scl_io_num = I2C_Touch_SCL_IO,
-            .sda_io_num = I2C_Touch_SDA_IO,
-            .glitch_ignore_cnt = 7,
-            .flags.enable_internal_pullup = true,
-        };
-        esp_err_t bus_err = i2c_new_master_bus(&touch_bus_cfg, &s_touch_bus);
-        if (bus_err != ESP_OK) {
-            ESP_LOGE("TOUCH", "touch I2C bus init failed (SDA=%d SCL=%d port=%d): %s",
-                     I2C_Touch_SDA_IO, I2C_Touch_SCL_IO, I2C_Touch_PORT, esp_err_to_name(bus_err));
-            s_touch_bus = NULL;
-            tp = NULL;
-            return;
+#if defined(I2C_Touch_AUTODETECT)
+        /* 1.85 vs 1.85C auto-detect.
+         *
+         * Probe the system bus (GPIO10/11) for the CST816 first. On a 1.85C the panel
+         * answers at 0x15 there; on a 1.85 that bus only carries the TCA9554 (0x20),
+         * QMI8658 and PCF85063, so the probe fails cleanly and we fall through to the
+         * dedicated GPIO1/3 bus. A failed probe is the normal path on a 1.85, not an
+         * error — keep it quiet (debug level). */
+        i2c_master_bus_handle_t sys_bus = I2C_GetBusHandle();
+        if (sys_bus != NULL &&
+            i2c_master_probe(sys_bus, ESP_LCD_TOUCH_IO_I2C_CST816S_ADDRESS, 100) == ESP_OK) {
+            s_touch_bus = sys_bus;
+            ESP_LOGI("TOUCH", "auto-detect: ESP32-S3-Touch-LCD-1.85C "
+                              "(CST816 on the shared system bus SDA=%d SCL=%d)",
+                     I2C_Touch_Shared_SDA_IO, I2C_Touch_Shared_SCL_IO);
+        } else {
+            ESP_LOGD("TOUCH", "auto-detect: no CST816 on the system bus -> assuming 1.85");
         }
-        ESP_LOGI("TOUCH", "touch I2C bus ready (port=%d SDA=%d SCL=%d)",
-                 I2C_Touch_PORT, I2C_Touch_SDA_IO, I2C_Touch_SCL_IO);
+#endif
+        if (s_touch_bus == NULL) {
+            i2c_master_bus_config_t touch_bus_cfg = {
+                .clk_source = I2C_CLK_SRC_DEFAULT,
+                .i2c_port = I2C_Touch_PORT,
+                .scl_io_num = I2C_Touch_SCL_IO,
+                .sda_io_num = I2C_Touch_SDA_IO,
+                .glitch_ignore_cnt = 7,
+                .flags.enable_internal_pullup = true,
+            };
+            esp_err_t bus_err = i2c_new_master_bus(&touch_bus_cfg, &s_touch_bus);
+            if (bus_err != ESP_OK) {
+                ESP_LOGE("TOUCH", "touch I2C bus init failed (SDA=%d SCL=%d port=%d): %s",
+                         I2C_Touch_SDA_IO, I2C_Touch_SCL_IO, I2C_Touch_PORT, esp_err_to_name(bus_err));
+                s_touch_bus = NULL;
+                tp = NULL;
+                return;
+            }
+            ESP_LOGI("TOUCH", "auto-detect: Waveshare 1.85 "
+                              "(CST816 on its own bus port=%d SDA=%d SCL=%d)",
+                     I2C_Touch_PORT, I2C_Touch_SDA_IO, I2C_Touch_SCL_IO);
+        }
     }
 #endif
 

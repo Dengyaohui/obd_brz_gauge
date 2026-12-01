@@ -72,6 +72,29 @@ esp_err_t esp_lcd_touch_new_i2c_cst816(i2c_master_bus_handle_t i2c_bus, const es
 #define I2C_Touch_INT_IO            4               /*!< GPIO number used for the touch interrupt */
 #define I2C_Touch_RST_IO            -1              /*!< not a GPIO: reset goes through EXIO1 */
 #define I2C_Touch_PORT              1               /*!< dedicated I2C controller for the touch panel */
+
+/* ---------------------------------------------------------------------------
+ *  AUTO-DETECT: 1.85 (Rev2.0) vs 1.85C — one firmware for both
+ *
+ *  The two boards share EVERYTHING except the touch bus:
+ *    - identical LCD pins and identical ST77916 init sequence
+ *    - identical touch INT (GPIO4) and reset wiring (TCA9554 EXIO1)
+ *    - different I2C bus for the CST816:
+ *        1.85  : dedicated bus  GPIO1 (SDA) / GPIO3 (SCL), i2c port 1
+ *        1.85C : system bus     GPIO11(SDA) / GPIO10(SCL), i2c port 0, shared with TCA9554
+ *  Touch_Init() probes address 0x15 on the system bus first. Only the 1.85C answers
+ *  there (on a 1.85 that bus carries TCA9554 0x20 / QMI8658 / PCF85063 and nothing
+ *  is at 0x15), so no build-time choice is needed any more.
+ *
+ *  CONFIG_OBD_TOUCH_SHARED_I2C_BUS=y still forces the 1.85C wiring, as a debug escape
+ *  hatch if auto-detection ever misbehaves on a particular batch.
+ *
+ *  NOTE: the V2/V3 "new board" profiles above are NOT auto-detectable (different LCD
+ *  init sequence), so they keep their compile-time selection.
+ * ------------------------------------------------------------------------- */
+#define I2C_Touch_AUTODETECT        1
+#define I2C_Touch_Shared_SDA_IO     11              /*!< 1.85C: CST816 on the system bus */
+#define I2C_Touch_Shared_SCL_IO     10              /*!< 1.85C: CST816 on the system bus */
 #endif
 #define I2C_Touch_MASTER_FREQ_HZ    400000          /*!< I2C master clock frequency */
 

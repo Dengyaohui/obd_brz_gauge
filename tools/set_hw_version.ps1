@@ -21,8 +21,10 @@
     SDKCONFIG_DEFAULTS 环境变量）。
 
 .PARAMETER Version
-    1.85    Waveshare ESP32-S3-Touch-LCD-1.85 / Rev2.0（触摸独立总线 GPIO1/3）
-    1.85C   Waveshare ESP32-S3-Touch-LCD-1.85C（LCD 同 1.85，触摸与 TCA9554 共用 GPIO10/11）
+    1.85    默认档。1.85 与 1.85C 都适用 —— 固件会在开机时自动探测触摸接在哪条
+            I2C 总线上，所以两块板子烧同一个固件即可。
+    1.85C   强制按 1.85C 接线（触摸共用 GPIO10/11）。仅在自动探测失效、
+            触摸不灵的极端情况下作为兜底使用，正常不需要。
     V2      新款板 A（触摸直连 GPIO7/8，ST77916 v1 初始化序列）
     V3      新款板 B（触摸直连 GPIO7/8，ST77916 v2 初始化序列）
 
@@ -46,22 +48,22 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 #   如果按 V1 烧，屏幕正常但触摸完全没反应。
 $map = @{
     '1.85'  = @{
-        Desc  = 'Waveshare 1.85 / Rev2.0（触摸独立总线 GPIO1/3）'
+        Desc  = '1.85 / 1.85C 通用（开机自动探测触摸总线）'
         Lines = @('CONFIG_OBD_HW_VERSION_V1_WAVESHARE=y')
     }
     'V1'    = @{
-        Desc  = 'Waveshare 1.85 / Rev2.0（触摸独立总线 GPIO1/3）'
+        Desc  = '1.85 / 1.85C 通用（开机自动探测触摸总线）'
         Lines = @('CONFIG_OBD_HW_VERSION_V1_WAVESHARE=y')
     }
     '1.85C' = @{
-        Desc  = 'Waveshare 1.85C（LCD 同 1.85，触摸与 TCA9554 共用 GPIO10/11）'
+        Desc  = '强制 1.85C 接线（调试兜底，正常不需要）'
         Lines = @(
             'CONFIG_OBD_HW_VERSION_V1_WAVESHARE=y',
             'CONFIG_OBD_TOUCH_SHARED_I2C_BUS=y'
         )
     }
     'V1C'   = @{
-        Desc  = 'Waveshare 1.85C（LCD 同 1.85，触摸与 TCA9554 共用 GPIO10/11）'
+        Desc  = '强制 1.85C 接线（调试兜底，正常不需要）'
         Lines = @(
             'CONFIG_OBD_HW_VERSION_V1_WAVESHARE=y',
             'CONFIG_OBD_TOUCH_SHARED_I2C_BUS=y'
@@ -152,7 +154,7 @@ Write-Host '    .\tools\idf.ps1 build'
 Write-Host '    .\tools\idf.ps1 flash'
 Write-Host ''
 Write-Host '烧完看板子：' -ForegroundColor Cyan
-Write-Host '  屏幕正常 + 触摸正常  → 这档就对了，不用再改'
-Write-Host '  屏幕正常、触摸没反应 → 多半是 1.85C，改用:'
+Write-Host '  屏幕正常 + 触摸正常  → 对了（1.85 与 1.85C 都会自动识别）'
+Write-Host '  屏幕正常、触摸没反应 → 先重烧一次；仍不行再用兜底:'
 Write-Host '      .\tools\set_hw_version.ps1 1.85C'
 Write-Host '  花屏 / 全黑 → 换另一档: .\tools\set_hw_version.ps1 V2  或  V3'
