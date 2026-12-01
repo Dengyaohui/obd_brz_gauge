@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>OBD BLE 诊断仪</title>
+<style>
+  :root {
+    --bg:#121417; --card:#1c1f24; --fg:#e8eaed; --dim:#9aa0a6;
+    --ok:#2ecc71; --warn:#f1c40f; --bad:#e74c3c; --accent:#4a9eff;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body {
+    margin:0; padding:12px; background:var(--bg); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;
+    font-size:15px; line-height:1.5;
+  }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--dim); font-size:12px; margin-bottom:12px; }
+  button {
+    width:100%; padding:14px; margin:6px 0; border:0; border-radius:10px;
+    background:var(--accent); color:#fff; font-size:16px; font-weight:600;
+    transition:opacity .15s;
+  }
+  button:disabled { opacity:.4; }
+  button.ghost { background:#2a2f36; color:var(--fg); font-weight:500; font-size:14px; }
+  button.danger { background:#3a2226; color:#ff8b8b; }
+  .card { background:var(--card); border-radius:12px; padding:12px; margin:10px 0; }
+  .verdict { font-size:17px; font-weight:700; padding:12px; border-radius:10px; text-align:center; }
+  .verdict.ok   { background:rgba(46,204,113,.15); color:var(--ok);   border:1px solid rgba(46,204,113,.4); }
+  .verdict.warn { background:rgba(241,196,15,.12); color:var(--warn); border:1px solid rgba(241,196,15,.4); }
+  .verdict.bad  { background:rgba(231,76,60,.15);  color:var(--bad);  border:1px solid rgba(231,76,60,.4); }
+  .verdict.idle { background:#22262c; color:var(--dim); border:1px solid #2c3138; }
+  #log {
+    font-family:ui-monospace,SFMono-Regular,Consolas,"Courier New",monospace;
+    font-size:11.5px; line-height:1.45; white-space:pre-wrap; word-break:break-all;
+    background:#0d0f11; border-radius:8px; padding:10px; height:38vh;
+    overflow-y:auto; border:1px solid #23272d;
+  }
+  .tx { color:#5aa9f7; }
+  .rx { color:#8bd08b; }
+  .er { color:#ff7b72; }
+  .sy { color:var(--dim); }
+  .kv { display:flex; justify-content:space-between; padding:5px 0; border-bottom:1px solid #23272d; font-size:13.5px; }
+  .kv:last-child { border-bottom:0; }
+  .kv .k { color:var(--dim); }
+  .kv .v { font-weight:600; }
+  .v.ok { color:var(--ok); } .v.warn { color:var(--warn); } .v.bad { color:var(--bad); }
+  .hint { font-size:12px; color:var(--dim); margin-top:8px; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>OBD BLE 诊断仪</h1>
+<div class="sub">在手机上直接测试：适配器是否正常 · 车是否支持 OBD · 数据能否读到</div>
+
+<div class="card">
+  <button id="btnConnect">① 连接 OBD 适配器</button>
+  <button id="btnRun" class="ghost" disabled>② 开始完整诊断（约 20 秒）</button>
+  <button id="btnQuick" class="ghost" disabled>快速测试（只读转速/水温）</button>
+  <div class="hint" id="devInfo">未连接</div>
+</div>
+
+<div class="verdict idle" id="verdict">等待连接…</div>
+
+<div class="card" id="summaryCard" style="display:none">
+  <div id="summary"></div>
+</div>
+
+<div class="card">
+  <div class="kv" style="border:0;padding:0 0 8px">
+    <span class="k">通信日志</span>
+    <span class="k" id="logCount">0 条</span>
+  </div>
+  <div id="log"></div>
+  <button id="btnSave" class="ghost">导出日志（.txt）</button>
+  <button id="btnClear" class="danger">清空日志</button>
+</div>
+
+<div class="card" style="font-size:12.5px;color:var(--dim)">
+  <b style="color:var(--fg)">怎么用</b><br>
+  1. 车钥匙拧到 <b>ON</b>（仪表盘亮），OBD 适配器插在车上<br>
+  2. 点「连接」，在弹出的列表里选你的适配器（常见名字：<code>OBD BLE</code>、<code>OBDII</code>、<code>V-Link</code>、<code>ELM327</code>）<br>
+  3. 点「开始完整诊断」，等它跑完<br>
+  4. 有问题就把「导出日志」发给我<br>
+  <br>
+  <b style="color:var(--fg)">注意</b>：手机蓝牙要开着；如果之前连过别的 OBD App，先在系统设置里断开/关闭那个 App。
+</div>
+
+<script>
+'use strict';
+
+// ===========================================================================
+//  服务/特征值候选。廉价 ELM327 BLE 适配器最常见的映射：
+//    0xFFF0 服务 → 0xFFF1 写、0xFFF2 通知
+//  另外有些用 0x18F0（IOS-Vlink）、0xFF12、0xFFE0/0xFFE1。
+//  这里不写死 UUID，而是连接后"按属性"找可写/可通知的特征，兼容性更好。
+// ===========================================================================
+const SERVICE_UUIDS = [
+  '0000fff0-0000-1000-8000-00805f9b34fb',
+  '000018f0-0000-1000-8000-00805f9b34fb',
+  '0000fff1-0000-1000-8000-00805f9b34fb',
+  '0000fff2-0000-1000-8000-00805f9b34fb',
+  '0000ff12-0000-1000-8000-00805f9b34fb',
+  '0000ffe0-0000-1000-8000-00805f9b34fb',
+  '0000ffe5-0000-1000-8000-00805f9b34fb',
+  '0000ffe1-0000-1000-8000-00805f9b34fb',
+];
+
+let device = null, server = null, writeChar = null, notifyChar = null;
+let rxBuffer = '';
+let notifyStarted = false;  // 防止重复 startNotifications 导致同一响应被处理多次
+let waiters = [];          // 等待 '>' 的 promise
+const logLines = [];
+
+// ---------------------------------------------------------------------------
+//  日志
+// ---------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+
+function ts() {
+  const d = new Date();
+  return String(d.getHours()).padStart(2,'0') + ':' +
+         String(d.getMinutes()).padStart(2,'0') + ':' +
+         String(d.getSeconds()).padStart(2,'0') + '.' +
+         String(d.getMilliseconds()).padStart(3,'0');
+}
+function log(kind, text) {
+  const cls = (kind === 'tx') ? 'tx' : (kind === 'rx') ? 'rx' : (kind === 'err') ? 'er' : 'sy';
+  const line = `[${ts()}] ${kind === 'tx' ? '→' : kind === 'rx' ? '←' : '·'} ${text}`;
+  logLines.push(line);
+  const el = document.createElement('div');
+  el.className = cls;
+  el.textContent = line;
+  $('log').appendChild(el);
+  $('log').scrollTop = $('log').scrollHeight;
+  $('logCount').textContent = logLines.length + ' 条';
+}
+
+// ---------------------------------------------------------------------------
+//  连接
+// ---------------------------------------------------------------------------
+async function connect() {
+  if (!navigator.bluetooth) {
+    setVerdict('bad', '此浏览器不支持 Web Bluetooth');
+    log('err', 'navigator.bluetooth 不存在。请用 Android Chrome / Edge，且必须是 https 或 file:// 打开。');
+    return;
+  }
+  try {
+    log('sys', '打开设备选择器…');
+    device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: SERVICE_UUIDS,
+    });
+
+    $('devInfo').textContent = '设备：' + (device.name || '(无名)') + '  ' + device.id;
+    log('sys', `已选择: ${device.name || '(无名)'} / id=${device.id}`);
+
+    device.addEventListener('gattserverdisconnected', () => {
+      log('err', '连接已断开');
+      $('devInfo').textContent = '已断开';
+      $('btnRun').disabled = true;
+      $('btnQuick').disabled = true;
+      $('btnConnect').disabled = false;
+    });
+
+    log('sys', '正在连接 GATT…');
+    server = await device.gatt.connect();
+    log('sys', 'GATT 已连接，枚举服务…');
+
+    await discover();
+
+    if (!writeChar || !notifyChar) {
+      setVerdict('bad', '没找到可写/可通知的特征值');
+      log('err', `writeChar=${writeChar ? writeChar.uuid : 'null'} notifyChar=${notifyChar ? notifyChar.uuid : 'null'}`);
+      log('err', '这个设备可能不是 ELM327，或使用了非标准 UUID。请把日志发给我。');
+      return;
+    }
+
+    $('btnRun').disabled = false;
+    $('btnQuick').disabled = false;
+    $('btnConnect').disabled = true;
+    setVerdict('warn', '已连接，可以开始诊断');
+
+  } catch (e) {
+    log('err', '连接失败: ' + e.message);
+    setVerdict('bad', '连接失败：' + e.message);
+  }
+}
+
+async function discover() {
+  const services = await server.getPrimaryServices();
+  log('sys', `发现 ${services.length} 个服务`);
+  for (const svc of services) {
+    let chars;
+    try { chars = await svc.getCharacteristics(); } catch { continue; }
+    for (const ch of chars) {
+      const p = ch.properties;
+      const flags = [
+        p.write ? 'write' : '', p.writeWithoutResponse ? 'writeNR' : '',
+        p.notify ? 'notify' : '', p.indicate ? 'indicate' : '',
+        p.read ? 'read' : '',
+      ].filter(Boolean).join(',');
+      log('sys', `  svc ${svc.uuid.slice(4,8)}  chr ${ch.uuid.slice(4,8)}  [${flags}]`);
+      if ((p.write || p.writeWithoutResponse) && !writeChar) writeChar = ch;
+      if ((p.notify || p.indicate) && !notifyChar) notifyChar = ch;
+    }
+  }
+  if (writeChar)   log('sys', `写特征: ${writeChar.uuid.slice(4,8)}`);
+  if (notifyChar)  log('sys', `通知特征: ${notifyChar.uuid.slice(4,8)}`);
+}
+
+// 启动通知订阅 + 解析 '>' 结尾的响应
+async function startNotify() {
+  if (notifyStarted) return;          // 只订阅一次；重复订阅会让同一段响应被处理多遍
+  await notifyChar.startNotifications();
+  notifyChar.addEventListener('characteristicvaluechanged', ev => {
+    const dv = ev.target.value;
+    let s = '';
+    for (let i = 0; i < dv.byteLength; i++) s += String.fromCharCode(dv.getUint8(i));
+    rxBuffer += s;
+    if (s.includes('>')) {
+      // 一个完整响应结束
+      const payload = rxBuffer;
+      rxBuffer = '';
+      log('rx', JSON.stringify(payload));
+      if (waiters.length) { const w = waiters.shift(); w(payload); }
+    }
+  });
+  notifyStarted = true;
+  log('sys', '已订阅通知');
+}
+
+function waitPrompt(timeoutMs) {
+  return new Promise(resolve => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      const idx = waiters.indexOf(wrapper);
+      if (idx >= 0) waiters.splice(idx, 1);
+      resolve(null);
+    }, timeoutMs);
+    function wrapper(payload) { if (!settled) { settled = true; clearTimeout(timer); resolve(payload); } }
+    waiters.push(wrapper);
+  });
+}
+
+async function sendCmd(cmd, timeoutMs = 2000) {
+  if (!writeChar) throw new Error('未连接');
+  if (device && device.gatt && !device.gatt.connected) {
+    log('err', 'BLE 已断开（有些适配器在 ATZ 复位后会断开，需要重新点「连接」）');
+    return null;
+  }
+  const bytes = new Uint8Array([...cmd].map(c => c.charCodeAt(0)));
+  log('tx', JSON.stringify(cmd));
+  const p = waitPrompt(timeoutMs);
+  try {
+    if (writeChar.properties.write) await writeChar.writeValue(bytes);
+    else await writeChar.writeValueWithoutResponse(bytes);
+  } catch (e) {
+    log('err', '写入失败: ' + e.message);
+  }
+  const resp = await p;
+  if (resp === null) {
+    log('err', `(等待 ${timeoutMs}ms 无 ">" 响应，超时)`);
+    if (device && device.gatt && !device.gatt.connected) {
+      log('err', '>>> 连接已断开。请在系统蓝牙里忘记该设备后重新连接，或换一种「先连好再启动」的顺序重试。');
+    }
+  }
+  return resp;
+}
+
+// ---------------------------------------------------------------------------
+//  测试项定义
+// ---------------------------------------------------------------------------
+const FULL_TESTS = [
+  { cmd: 'ATZ',   to: 3000,  name: '复位适配器' },
+  { cmd: 'ATE0',  to: 1500,  name: '关闭回显' },
+  { cmd: 'ATI',   to: 2000,  name: '适配器型号' },
+  { cmd: 'ATRV',  to: 2000,  name: '蓄电池电压（判断是否上电）' },
+  { cmd: 'ATDPN', to: 2000,  name: '当前协议编号' },
+  { cmd: 'ATSP0', to: 2000,  name: '设为自动协议' },
+  { cmd: '0100',  to: 15000, name: '支持的 PID 位图（首次需等协议握手）' },
+  { cmd: '010C',  to: 4000,  name: '转速' },
+  { cmd: '0105',  to: 4000,  name: '水温' },
+  { cmd: '010D',  to: 4000,  name: '车速' },
+  { cmd: '0111',  to: 4000,  name: '节气门' },
+  { cmd: '010F',  to: 4000,  name: '进气温度' },
+  { cmd: 'ATDPN', to: 3000,  name: '自动识别后的协议' },
+];
+
+const QUICK_TESTS = [
+  { cmd: 'ATZ',  to: 3000, name: '复位适配器' },
+  { cmd: 'ATE0', to: 1500, name: '关闭回显' },
+  { cmd: 'ATRV', to: 2000, name: '蓄电池电压' },
+  { cmd: '010C', to: 8000, name: '转速' },
+  { cmd: '0105', to: 5000, name: '水温' },
+];
+
+// ---------------------------------------------------------------------------
+//  解析工具
+// ---------------------------------------------------------------------------
+// 从响应里抓出 "41 XX .." 的数据字节
+// ELM327 每个响应行就是一帧，所以**逐行**匹配：跨行拼接会把别的帧的数据也算进来
+// （自测发现 7E8/7E9 两帧同 PID 时被拼成 [123,126]，转速就算错了）。
+// 允许前面带 CAN 头（"7E8 06 41 0C 1A F8"），也允许没有头（"41 0C 1A F8"）。
+function extractPidData(resp, pidHex) {
+  if (!resp) return null;
+  const lines = resp.split(/[\r\n]+/);
+  for (const line of lines) {
+    const txt = line.replace(/\s+/g, ' ').trim().toUpperCase();
+    if (!txt) continue;
+    const re = new RegExp('(?:^|\\s)41\\s*' + pidHex + '\\s*([0-9A-F]{2}(?:\\s+[0-9A-F]{2})*)');
+    const m = re.exec(txt);
+    if (!m) continue;
+    let bytes = m[1].trim().split(/\s+/).map(h => parseInt(h, 16)).filter(n => !isNaN(n));
+    if (bytes.length > 8) bytes = bytes.slice(0, 8);   // 单帧数据最多 7~8 字节
+    return bytes.length ? bytes : null;
+  }
+  return null;
+}
+
+function hasNoData(resp) {
+  return !resp || /NO\s*DATA/i.test(resp);
+}
+function hasSearching(resp) {
+  return resp && /SEARCH/i.test(resp);
+}
+
+// ---------------------------------------------------------------------------
+//  运行测试
+// ---------------------------------------------------------------------------
+let running = false;
+
+async function runTests(tests, title) {
+  if (running) return;
+  running = true;
+  $('btnRun').disabled = true;
+  $('btnQuick').disabled = true;
+
+  log('sys', `===== ${title} =====`);
+  const results = {};
+  try {
+    await startNotify();
+    for (const t of tests) {
+      log('sys', `--- ${t.name} (${t.cmd}) ---`);
+      const r = await sendCmd(t.cmd, t.to);
+      results[t.cmd] = r;
+      await sleep(60);
+    }
+  } catch (e) {
+    log('err', '测试中断: ' + e.message);
+  } finally {
+    running = false;
+    $('btnRun').disabled = false;
+    $('btnQuick').disabled = false;
+    analyze(results);
+  }
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------------------------------------------------------------------------
+//  判定
+// ---------------------------------------------------------------------------
+function analyze(R) {
+  const S = [];
+  const add = (k, v, cls) => S.push({ k, v, cls });
+
+  const atz  = R['ATZ'];
+  const ati  = R['ATI'];
+  const atrv = R['ATRV'];
+  const dpn  = R['ATDPN'];
+  const pids = R['0100'];
+  const rpm  = R['010C'];
+  const clt  = R['0105'];
+
+  // 1) 适配器是否在线
+  add('适配器应答 ATZ', atz ? '有响应' : '无响应', atz ? 'ok' : 'bad');
+
+  // ATZ 的响应正文通常就是适配器固件版本（ELM327 v1.5 / v2.1 / OBDII ...）
+  if (atz) {
+    const ver = atz.replace(/[\r\n>]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (ver) add('适配器标识', ver.slice(0, 40), 'ok');
+  }
+
+  if (ati) {
+    const model = ati.replace(/[\r\n>]/g, ' ').replace(/\s+/g, ' ').trim();
+    // 很多克隆不支持 ATI，会回 "?"，这本身不代表适配器坏
+    if (/^\?+$/.test(model)) add('适配器型号 (ATI)', '该克隆不支持 ATI（正常现象）', 'warn');
+    else add('适配器型号 (ATI)', model || '(空)', 'ok');
+  }
+
+  // 2) 车是否上电（电压）
+  let volt = null;
+  if (atrv) {
+    const m = atrv.match(/(\d{1,2}\.\d)\s*V/i);
+    if (m) volt = parseFloat(m[1]);
+  }
+  if (volt !== null) {
+    if (volt < 11.0) add('蓄电池电压', volt.toFixed(1) + ' V（偏低，车可能没上电）', 'warn');
+    else if (volt < 12.0) add('蓄电池电压', volt.toFixed(1) + ' V（正常，可能未着车）', 'ok');
+    else add('蓄电池电压', volt.toFixed(1) + ' V', 'ok');
+  } else {
+    add('蓄电池电压', '未读到', 'warn');
+  }
+
+  // 3) 协议
+  if (dpn) {
+    const m = dpn.replace(/[\r\n>]/g, ' ').match(/\b([0-9A-F])\s*([0-9A-F]{0,2})\b/i);
+    const proto = m ? (m[1] + (m[2] || '')) : '';
+    const NAMES = {
+      '0':'自动', '1':'SAE J1850 PWM', '2':'SAE J1850 VPW', '3':'ISO 9141-2',
+      '4':'ISO 14230-4 KWP(5baud)', '5':'ISO 14230-4 KWP(fast)', '6':'ISO 15765-4 CAN 11/500',
+      '7':'ISO 15765-4 CAN 29/500', '8':'ISO 15765-4 CAN 11/250', '9':'ISO 15765-4 CAN 29/250',
+    };
+    const key = proto.replace(/^A/i, '');
+    add('协议', proto + (NAMES[key] ? ' — ' + NAMES[key] : ''), 'ok');
+  }
+
+  // 4) 车是否支持标准 OBD
+  const pidData = extractPidData(pids, '00');
+  const noData = hasNoData(pids);
+  if (pidData) {
+    add('标准 OBD 支持', '是（已读到 PID 位图）', 'ok');
+  } else if (noData) {
+    add('标准 OBD 支持', 'NO DATA —— 车未上电 或 协议不匹配', 'bad');
+  } else if (pids === null) {
+    add('标准 OBD 支持', '超时无响应', 'bad');
+  } else {
+    add('标准 OBD 支持', '响应异常：' + pids.replace(/[\r\n>]/g, ' ').trim().slice(0, 40), 'warn');
+  }
+
+  // 5) 实际数据
+  const rpmBytes = extractPidData(rpm, '0C');
+  if (rpmBytes && rpmBytes.length >= 2) {
+    const v = ((rpmBytes[0] * 256) + rpmBytes[1]) / 4;
+    add('转速 (010C)', Math.round(v) + ' rpm', 'ok');
+  } else {
+    add('转速 (010C)', hasNoData(rpm) ? 'NO DATA' : '未读到', 'bad');
+  }
+
+  const cltBytes = extractPidData(clt, '05');
+  if (cltBytes && cltBytes.length >= 1) {
+    add('水温 (0105)', (cltBytes[0] - 40) + ' °C', 'ok');
+  } else {
+    add('水温 (0105)', hasNoData(clt) ? 'NO DATA' : '未读到', 'bad');
+  }
+
+  // ---- 总结论 ----
+  let cls, text;
+  if (!atz) {
+    cls = 'bad'; text = '适配器无响应 —— 检查连接/供电';
+  } else if (pidData && rpmBytes) {
+    cls = 'ok'; text = '一切正常：适配器和车都工作';
+  } else if (!pidData && noData) {
+    cls = 'bad';
+    text = (volt !== null && volt < 11)
+      ? '车可能没上电（电压偏低）—— 钥匙拧到 ON 再试'
+      : '适配器正常，但车没有回标准 OBD 数据';
+  } else {
+    cls = 'warn'; text = '部分成功，看下面的明细';
+  }
+  setVerdict(cls, text);
+  renderSummary(S);
+  log('sys', '===== 诊断结束 =====');
+}
+
+function renderSummary(items) {
+  const box = $('summary');
+  box.innerHTML = '';
+  for (const it of items) {
+    const d = document.createElement('div');
+    d.className = 'kv';
+    d.innerHTML = `<span class="k"></span><span class="v ${it.cls}"></span>`;
+    d.children[0].textContent = it.k;
+    d.children[1].textContent = it.v;
+    box.appendChild(d);
+  }
+  $('summaryCard').style.display = '';
+}
+
+function setVerdict(cls, text) {
+  const v = $('verdict');
+  v.className = 'verdict ' + cls;
+  v.textContent = text;
+}
+
+// ---------------------------------------------------------------------------
+//  导出日志
+// ---------------------------------------------------------------------------
+function saveLog() {
+  const header = [
+    'OBD BLE 诊断日志',
+    '时间: ' + new Date().toLocaleString(),
+    '设备: ' + (device ? (device.name || '(无名)') : '未连接'),
+    'UA: ' + navigator.userAgent,
+    '结论: ' + $('verdict').textContent,
+    ''.padEnd(60, '='),
+    '',
+  ].join('\n');
+  const blob = new Blob([header + logLines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'obd-ble-log-' + new Date().toISOString().replace(/[:.]/g, '-') + '.txt';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  log('sys', '日志已导出');
+}
+
+// ---------------------------------------------------------------------------
+//  绑定
+// ---------------------------------------------------------------------------
+$('btnConnect').onclick = connect;
+$('btnRun').onclick  = () => runTests(FULL_TESTS, '完整诊断');
+$('btnQuick').onclick = () => runTests(QUICK_TESTS, '快速测试');
+$('btnSave').onclick  = saveLog;
+$('btnClear').onclick = () => { logLines.length = 0; $('log').innerHTML = ''; $('logCount').textContent = '0 条'; };
+
+log('sys', '就绪。请点「连接 OBD 适配器」。');
+log('sys', navigator.bluetooth ? 'Web Bluetooth 可用' : '⚠ 此环境不支持 Web Bluetooth（需 https 或 file:// 打开）');
+</script>
+</body>
+</html>
