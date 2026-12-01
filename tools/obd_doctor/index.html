@@ -59,6 +59,7 @@
   <button id="btnConnect">① 连接 OBD 适配器</button>
   <button id="btnRun" class="ghost" disabled>② 开始完整诊断（约 20 秒）</button>
   <button id="btnQuick" class="ghost" disabled>快速测试（只读转速/水温）</button>
+  <button id="btnCmp" class="ghost" disabled>③ 固件 vs App 命令对照（定位差异）</button>
   <div class="hint" id="devInfo">未连接</div>
 </div>
 
@@ -363,6 +364,102 @@ async function runTests(tests, title) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------
+//  固件 vs App 命令对照
+//
+//  背景：同一台适配器、同一台车，Car Scanner 能读到数据，而本项目固件读不到。
+//  说明车和适配器都没问题，差异只在"连接后发了哪些 AT 命令"。这里把三种做法
+//  依次跑一遍，定位到底哪条命令让数据消失：
+//
+//    ① 固件当前做法：ATSP6 + ATSH7E0（物理寻址 7E0）
+//    ② 只把寻址换成 ATDF（7DF 功能寻址，主流 App 常用）
+//    ③ Car Scanner 做法：ATSP0（让适配器自己识别协议）
+// ---------------------------------------------------------------------------
+async function runProtocolCompare() {
+  if (running) return;
+  running = true;
+  $('btnRun').disabled = true;
+  $('btnQuick').disabled = true;
+  $('btnCmp').disabled = true;
+
+  const results = [];
+  try {
+    await startNotify();
+
+    // ATZ 只做一次：反复复位可能让部分适配器重启蓝牙、断链
+    log('sys', '===== 公共前置：ATZ 复位 + ATE0 =====');
+    await sendCmd('ATZ', 3000);
+    await sleep(600);
+    await sendCmd('ATE0', 1500);
+
+    const groups = [
+      {
+        name: '① 固件当前做法（ATSP6 + ATSH7E0 物理寻址）',
+        pre: ['ATL0', 'ATS1', 'ATH0', 'ATAT1', 'ATST 19', 'ATSP6', 'ATSH7E0'],
+        to: 8000, toPid: 5000,
+      },
+      {
+        name: '② 只把寻址换成 ATDF（7DF 功能寻址）',
+        pre: ['ATD', 'ATSP6', 'ATSH7DF'],
+        to: 8000, toPid: 5000,
+      },
+      {
+        name: '③ Car Scanner 做法（ATSP0 自动协议，不设头）',
+        pre: ['ATD', 'ATSP0'],
+        to: 15000, toPid: 8000,     // 自动协议搜索较慢
+      },
+    ];
+
+    for (const g of groups) {
+      log('sys', '===== ' + g.name + ' =====');
+      for (const c of g.pre) {
+        await sendCmd(c, 2500);
+        await sleep(80);
+      }
+      const pidResp = await sendCmd('0100', g.to);
+      const rpmResp = await sendCmd('010C', g.toPid);
+      const ok = !!extractPidData(rpmResp, '0C') || !!extractPidData(pidResp, '00');
+      results.push({ name: g.name, ok, pidResp, rpmResp });
+      await sleep(400);
+    }
+  } catch (e) {
+    log('err', '对照测试中断: ' + e.message);
+  } finally {
+    running = false;
+    $('btnRun').disabled = false;
+    $('btnQuick').disabled = false;
+    $('btnCmp').disabled = false;
+    compareVerdict(results);
+  }
+}
+
+function compareVerdict(results) {
+  log('sys', '===== 对照结果 =====');
+  for (const r of results) log('sys', `  ${r.ok ? '✓ 有数据' : '✗ 无数据'}  ${r.name}`);
+
+  const a = results[0], b = results[1], c = results[2];
+  let cls = 'warn', text = '结果不全，请看日志';
+
+  if (a && a.ok) {
+    cls = 'ok';
+    text = '第①组就成功 → 固件命令序列没问题，差异在 BLE/时序层面';
+  } else if (b && b.ok) {
+    cls = 'warn';
+    text = '找到原因：ATSH7E0 导致无数据 → 固件应改用 ATDF';
+  } else if (c && c.ok) {
+    cls = 'warn';
+    text = '找到原因：协议 6 不对 → 固件应改用 ATSP0 自动协议';
+  } else if (results.length >= 3) {
+    cls = 'bad';
+    text = '三组都无数据 —— 请看日志（可能适配器这次没准备好）';
+  }
+
+  setVerdict(cls, text);
+  renderSummary(results.map(r => ({
+    k: r.name, v: r.ok ? '有数据' : '无数据', cls: r.ok ? 'ok' : 'bad',
+  })));
+}
+
+// ---------------------------------------------------------------------------
 //  判定
 // ---------------------------------------------------------------------------
 function analyze(R) {
@@ -516,6 +613,7 @@ function saveLog() {
 $('btnConnect').onclick = connect;
 $('btnRun').onclick  = () => runTests(FULL_TESTS, '完整诊断');
 $('btnQuick').onclick = () => runTests(QUICK_TESTS, '快速测试');
+$('btnCmp').onclick  = runProtocolCompare;
 $('btnSave').onclick  = saveLog;
 $('btnClear').onclick = () => { logLines.length = 0; $('log').innerHTML = ''; $('logCount').textContent = '0 条'; };
 
