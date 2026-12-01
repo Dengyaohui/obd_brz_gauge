@@ -25,6 +25,13 @@ static const vehicle_profile_t s_profiles[] = {
             .tertiary = OIL_TEMP_MODE_NONE,
         },
         .has_boost = false,                // Generic defaults to NA; turbo cars can still use standard 010B (manual enable)
+        // 7DF functional addressing — same as phone apps (Torque / Car Scanner).
+        // Without this the ELM init sequence sends ATSH7E0 (physical addressing to the engine ECU).
+        // Most cars only answer standard OBD PIDs on the 7DF broadcast, so with 7E0 every PID
+        // comes back "NO DATA" — the gauge then shows nothing even though the adapter is fine.
+        // Confirmed empirically: Car Scanner reads data from the same adapter+car via 7DF,
+        // while this firmware (7E0) read nothing on 5 different cars.
+        .obd_functional_addr = true,
     },
     {
         // BRZ ZC6 Gen1 (2013-2020, FA20 NA, Gen1)
