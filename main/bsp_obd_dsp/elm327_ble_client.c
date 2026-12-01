@@ -145,6 +145,13 @@ static volatile int64_t s_can_coolant_last_us = 0;  // last CAN coolant-temp sam
 
 // Global ready flag
 static volatile bool s_elm_ready = true; // initially true so the first ATZ can be sent
+
+// Protocol fallback: when the configured/fixed protocol yields no data at all (e.g. the car
+// speaks KWP2000/ISO9141/J1850 instead of CAN), the self-heal switches this on and the next
+// init sends ATSP0 so the adapter identifies the protocol itself. Covers every ELM327 protocol
+// (1..9) without the user having to find the hidden protocol page. A vehicle profile with
+// forced_protocol != 0 still wins (those are hand-tuned cases like BMW PT-CAN).
+static volatile bool s_force_auto_protocol = false;
 static volatile bool s_expect_mode21 = false; // true=last command was 21 01, waiting for a 61 01 response
 // ---- CAN continuous monitor mode (ATMA, parse each frame as it arrives) ----
 static volatile bool s_zc6_can_monitor_active = false;
@@ -862,11 +869,17 @@ static void do_elm_init(void) {
 
     // ---- Protocol selection ----
     uint8_t protocol_to_use = cfg->protocol;
+    bool use_auto_protocol = false;
     // Vehicle-forced protocol takes priority (some ECUs/adapters are unstable with auto-detect; skip detection when a profile sets one)
     const vehicle_profile_t *vp_proto = vehicle_profile_get_active();
     if (vp_proto && vp_proto->forced_protocol != 0) {
         protocol_to_use = vp_proto->forced_protocol;
+        s_force_auto_protocol = false;   // a hand-tuned profile wins over the fallback
         ESP_LOGD(TAG, "Vehicle '%s' forces protocol %d (skip auto-detect)", vp_proto->name, protocol_to_use);
+    } else if (s_force_auto_protocol) {
+        // Self-heal decided the fixed protocol gets no data at all → let the adapter probe all of them.
+        use_auto_protocol = true;
+        ESP_LOGW(TAG, "Auto-protocol fallback: sending ATSP0 (adapter identifies CAN/KWP/ISO9141/J1850 by itself)");
     } else if (protocol_to_use == 0) {
         // Auto protocol detection — abort immediately if BLE dropped during detection
         ESP_LOGD(TAG, "Protocol auto-detect enabled (current NVS: 0-auto)");
@@ -887,7 +900,11 @@ static void do_elm_init(void) {
         }
     }
 
-    snprintf(atsp_cmd, sizeof(atsp_cmd), "ATSP%d\r", protocol_to_use);
+    if (use_auto_protocol) {
+        snprintf(atsp_cmd, sizeof(atsp_cmd), "ATSP0\r");
+    } else {
+        snprintf(atsp_cmd, sizeof(atsp_cmd), "ATSP%d\r", protocol_to_use);
+    }
     const char *fixed_header_cmd = get_vehicle_fixed_header_cmd();
     // Timeout command: prefer the override's obd_timeout first, then the profile's obd_timeout, default 0x19
     const vehicle_override_t *vp_ov = vehicle_profile_get_override();
@@ -904,11 +921,14 @@ static void do_elm_init(void) {
         elm327_ble_send_ascii_blocking(init_cmds[i]);
         vTaskDelay(pdMS_TO_TICKS(30));
     }
-    // Bus warm-up: send 01 00 a few extra times to give the vehicle CAN/ELM protocol time to handshake (the bus may not be awake on a cold start)
-    for (int probe = 0; probe < 3; ++probe) {
+    // Bus warm-up: send 01 00 a few extra times to give the vehicle CAN/ELM protocol time to handshake (the bus may not be awake on a cold start).
+    // With ATSP0 the adapter has to probe every protocol it knows (up to ~15 s before it prints
+    // "SEARCHING..." results), so give it more attempts than the fixed-protocol case.
+    int warmup_probes = use_auto_protocol ? 6 : 3;
+    for (int probe = 0; probe < warmup_probes; ++probe) {
         if (!s_connected) { ESP_LOGW(TAG, "BLE disconnected during bus warm-up, aborting"); return; }
         elm327_ble_send_ascii_blocking("01 00\r");
-        vTaskDelay(pdMS_TO_TICKS(150));
+        vTaskDelay(pdMS_TO_TICKS(use_auto_protocol ? 400 : 150));
     }
 
     // ---- Init the oil-temp query strategy (based on vehicle profile config) ----
@@ -970,6 +990,14 @@ static void obd_poll_task(void *arg) {
         if ((esp_timer_get_time() - s_last_obd_valid_us) > 10000000) {
             s_last_obd_valid_us = esp_timer_get_time();
             heal_attempts++;
+            // First self-heal: still no data at all → the fixed protocol is probably wrong
+            // (K-line / J1850 car, or a CAN variant the number does not cover). Switch the
+            // next init to ATSP0 so the adapter probes 1..9 by itself. Done before the
+            // "3 x fail → force reconnect" escalation so the reconnect path also uses it.
+            if (heal_attempts == 1 && !s_force_auto_protocol) {
+                s_force_auto_protocol = true;
+                ESP_LOGW(TAG, "No data with the fixed protocol -> retrying with ATSP0 (adapter auto-detect)");
+            }
             if (heal_attempts >= 3) {
                 // Retried ATZ a few times with still no data → force-close BLE; the DISCONNECT callback auto-reconnects,
                 // equivalent to automatically doing a "manual disconnect/reconnect" (re-subscribe notify + re-run init; by then the bus is usually awake).
