@@ -129,48 +129,47 @@ http://127.0.0.1:3080
 | 建议工程路径 | `%USERPROFILE%\obd_brz_gauge` |
 | 建议 ESP-IDF 路径 | `%USERPROFILE%\esp\esp-idf`（`tools\idf.ps1` 会自动识别这个位置） |
 
-### ⚠️ 硬件版本：必须按实测确定，不要按型号猜
+### ⚠️ 硬件版本：按型号选，再用"屏幕/触摸"现象验证
 
-工程通过一个 Kconfig 选项支持**三种硬件**，触摸引脚和 LCD 初始化序列都不同。**不要根据板子上的型号就断言该用哪一档**——同一型号族有多个批次。
+工程支持这几种硬件组合，**触摸引脚和 LCD 初始化序列不同**：
 
-| 档位 | 触摸引脚 | 板载外设 | LCD 初始化 |
+| 设置的名称 | 对应板子 | 触摸引脚 | LCD 初始化 |
 |---|---|---|---|
-| `V1`（**Kconfig 默认值**） | SDA=GPIO1、SCL=GPIO3；复位经 TCA9554 的 EXIO1 | 有 TCA9554 + ADS1115 油压 ADC | ST77916 v2 序列 |
-| `V2` | SDA=GPIO7、SCL=GPIO8、RST=GPIO40、INT=GPIO41（直连 GPIO） | **无** TCA9554 / ADS1115 | ST77916 v1 序列 |
-| `V3` | 同 V2 | **无** TCA9554 / ADS1115 | ST77916 v2 序列 |
+| `1.85` | Waveshare ESP32-S3-Touch-LCD-**1.85 / Rev2.0**（Kconfig 默认） | SDA=GPIO1、SCL=GPIO3（**独立总线**）；复位经 TCA9554 的 EXIO1 | ST77916 v2 序列 |
+| `1.85C` | Waveshare ESP32-S3-Touch-LCD-**1.85C** | SDA=**GPIO11**、SCL=**GPIO10**（**与 TCA9554 共用系统总线**）；INT=GPIO4；复位仍走 EXIO1 | 同 `1.85`（引脚相同） |
+| `V2` | 新款板 A | SDA=GPIO7、SCL=GPIO8、RST=GPIO40、INT=GPIO41（直连 GPIO）；无 TCA9554/ADS1115 | ST77916 v1 序列 |
+| `V3` | 新款板 B | 同 V2 | ST77916 v2 序列 |
 
-**经验对应关系（仅供起点，最终以实测为准）**：
+> **1.85C 不是"第四种硬件版本"**：它的 LCD 引脚和 1.85 完全一样，区别只在**触摸挂在 GPIO10/11 系统总线上（和 TCA9554 共用）**。
+> 所以 1.85C = `V1` 的 LCD 配置 + `CONFIG_OBD_TOUCH_SHARED_I2C_BUS=y`，脚本 `1.85C` 档位就是这两个开关的组合。
 
-- 板子是 **Waveshare ESP32-S3-Touch-LCD-1.85**（无 C） → 通常 **V1**
-- 板子是 **1.85C** → 通常 **V2 或 V3**（先试 V2，不行再 V3）
-
-**切换方法：用工程自带的脚本（推荐）**
+**切换命令（推荐用脚本）**
 
 ```powershell
 Push-Location $proj
-.\tools\set_hw_version.ps1 V2      # 或 V3 / V1
-.\tools\idf.ps1 build
+.\tools\set_hw_version.ps1 1.85C      # 或： 1.85 / V2 / V3
+.\tools\idf.ps1 build                 # 改过硬件配置必须重新编译
 .\tools\idf.ps1 -p COMx flash
 Pop-Location
 ```
 
-这个脚本会把选择写进 `sdkconfig.defaults.local`（**本地文件、不进仓库**），
-所以以后即使 `sdkconfig` 被重建、或者用户跑一次"一键更新"拉了新代码，
-**这个硬件版本选择也不会丢**。
+脚本会把选择写进 `sdkconfig.defaults.local`（**本地文件、不进仓库**）。
+以后 `sdkconfig` 被重建、或用户跑"一键更新"拉了新代码，**这个选择都不会丢**。
 
-> 备选：`.\tools\idf.ps1 menuconfig` → `OBD DSP Configuration` → `OBD display hardware version`。
-> 效果一样，但 menuconfig 的选择只存在 `sdkconfig` 里，重建时会退回默认值，
-> 所以**优先用 `set_hw_version.ps1`**。
+> 备选：`.\tools\idf.ps1 menuconfig` → `OBD DSP Configuration` 里勾选
+> `OBD display hardware version` 与 `Touch panel shares the system I2C bus`。
+> 但 menuconfig 的选择只存在 `sdkconfig`，重建会退回默认，所以**优先用脚本**。
 
-**验证流程：**
+**怎么判断该用哪个（用现象反推，别只看丝印）**
 
-1. 先选一档（1.85 → V1；1.85C → 先 V2），编译烧录
-2. 让用户实测：
-   - 屏幕正常 + 触摸正常 → **对了，不要动**
-   - 屏幕花屏 / 全黑，或触摸完全无反应 → **换下一档**（1.85C 就在 V2 ↔ V3 之间试）
-3. 三档都试过仍然不对 → 停下来报告，不要反复重烧
+| 现象 | 说明 | 处理 |
+|---|---|---|
+| 屏幕正常 + 触摸正常 | 配置正确 | 不要动 |
+| **屏幕正常、触摸完全没反应** | 几乎一定是 **1.85C 用了 1.85 配置**（触摸在 GPIO10/11 而不是 1/3） | 换 `1.85C` |
+| 屏幕花屏 / 全黑 | LCD 初始化序列不对 | 试 `V2` / `V3` |
+| 触摸错位 / 乱跳 | 引脚勉强对但 INT 或总线不对 | 换档并报告 |
 
-**不要做**：不要因为板子上印着 "1.85" 或 "1.85C" 就直接下结论；不要跳过实测。
+**不要做**：不要因为板子印着 "1.85" 就断定不用试 `1.85C`（1.85C 的丝印也含 "1.85"）；也不要跳过实测。
 
 ---
 
@@ -364,20 +363,28 @@ Project build complete.
 #### 6.0 先确认板子型号，设置硬件版本（**不要跳过**）
 
 编译产物里写死了触摸引脚和 LCD 初始化序列，选错就会花屏或没触摸。
-这块板子有两个常见型号，**硬件不同**：
+这块板子有两个常见型号，**触摸接法不同**：
 
-**问用户一句**："你板子上印的型号是 `ESP32-S3-Touch-LCD-1.85`，还是 `...1.85C`？"
+**问用户一句**："你板子上印的型号是 `ESP32-S3-Touch-LCD-1.85`，还是 `...1.85C`（末尾带 C）？"
 
-| 用户回答 | 执行 |
+| 用户回答 | 执行 | 说明 |
+|---|---|---|
+| `1.85`（不带 C） | `.\tools\set_hw_version.ps1 1.85` | 触摸在独立总线 GPIO1/3 |
+| `1.85C` | `.\tools\set_hw_version.ps1 1.85C` | 触摸与 TCA9554 共用 GPIO10/11 |
+| 说不清 / 不认识 | 先 `1.85`，烧完按 P7 的现象判断 | 见下表 |
+
+**按现象反推（比看丝印可靠）**：
+
+| 烧完之后 | 结论 |
 |---|---|
-| `1.85`（不带 C） | `.\tools\set_hw_version.ps1 V1` |
-| `1.85C` | `.\tools\set_hw_version.ps1 V2`（如果烧完花屏/没触摸，改成 `V3` 重试） |
-| 说不清 / 不认识 | 先用 `V1` 烧，然后按 P7 的现象判断，再按需切换 |
+| 屏幕正常 + 触摸正常 | 配置正确 |
+| **屏幕正常、触摸没反应** | 1.85C 用了 1.85 配置 → 换 `1.85C` |
+| 屏幕花屏 / 全黑 | LCD 初始化不对 → 试 `V2` / `V3` |
 
 ```powershell
 Push-Location $proj
-.\tools\set_hw_version.ps1 V2        # 换成 V1 / V3
-.\tools\idf.ps1 build                # 改过版本必须重新编译
+.\tools\set_hw_version.ps1 1.85C     # 或 1.85 / V2 / V3
+.\tools\idf.ps1 build                # 改过硬件配置必须重新编译
 Pop-Location
 ```
 
@@ -439,8 +446,8 @@ Done
 2. 用手指滑动，能切换页面吗？
 3. 屏幕上有没有红色小字 `NO SIGNAL`？（**这是正常的**——没连 OBD 适配器时就会显示）
 
-如果屏幕黑/花屏 → 回到"硬件版本"那一节，换一档 `OBD display hardware version` 重试。
-如果屏幕正常但触摸没反应 → 同上，优先怀疑板型。
+如果屏幕黑/花屏 → 换 `V2` / `V3` 重试：`.\tools\set_hw_version.ps1 V2`。
+如果屏幕正常但触摸没反应 → **几乎一定是 1.85C 用了 1.85 配置**，跑 `.\tools\set_hw_version.ps1 1.85C` 重新编译烧录。
 
 同时你可以在串口日志里核对（可选，最好在用户看屏幕时并行做）：
 
@@ -457,7 +464,7 @@ i18n: language = ...
 TOUCH: Touch init SUCCESS
 ```
 
-**若出现 `TOUCH: ... I2C read failed` 或触摸无反应** → 板型或触摸引脚不匹配，请如实报告，不要反复重烧。
+**若出现 `TOUCH: ... I2C read failed` 或触摸无反应** → 触摸总线选错了：1.85C 板子要跑 `.\tools\set_hw_version.ps1 1.85C`（开启 `OBD_TOUCH_SHARED_I2C_BUS`）。切换后仍失败再如实报告。
 
 ---
 
@@ -478,7 +485,7 @@ TOUCH: Touch init SUCCESS
 - ❌ 每次删除/移动文件前，先打印并确认**绝对路径**确实是目标路径
 
 **遇到不确定就停下来问用户**，尤其是：
-- 硬件版本不确定（三档都试过仍花屏/无触摸）
+- 硬件配置试过 1.85 / 1.85C / V2 / V3 仍然花屏或无触摸
 - 有多个串口
 - 要下载超过 2GB 的东西（先告知耗时）
 - 需要用户做物理操作（插板子、按 BOOT/RST）

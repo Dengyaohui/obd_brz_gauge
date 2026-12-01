@@ -194,7 +194,7 @@ python tools\preview_cjk_fonts.py            # 输出 tools/_fonttest/preview.pn
 | `无法加载文件 ...idf.ps1，因为在此系统上禁止运行脚本` | 执行一次 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`，然后重试 |
 | 编译报 `managed_components` 下载失败 | 首次编译需要联网；国内网络不稳可重试，或配置 IDF 组件镜像 |
 | 烧录报串口被占用 | 关掉正在运行的 `monitor`（`Ctrl + ]`） |
-| 烧完屏幕黑/花屏 | 硬件版本不对。工程支持三档（V1 / New board A / New board B，引脚与 LCD 初始化序列不同），默认 V1。详见 [`docs/BEGINNER_GUIDE.md`](BEGINNER_GUIDE.md) 附录 F |
+| 烧完屏幕黑/花屏 | 硬件配置不对。用 `tools\set_hw_version.ps1` 选：`1.85`（默认）/ `1.85C`（触摸与 TCA9554 共用 GPIO10/11）/ `V2` / `V3`。详见 [`docs/BEGINNER_GUIDE.md`](BEGINNER_GUIDE.md) 附录 F |
 | 界面文字变成方块 | 中文字库缺字。跑 `python tools\verify_cjk_font.py`，然后按第 8 节重新生成 |
 
 ---
