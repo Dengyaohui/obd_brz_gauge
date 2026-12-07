@@ -1,0 +1,25 @@
+# BMW — classic BMW instrument cluster orange on pure black.
+# BMW —— 经典宝马仪表盘琥珀橙，纯黑底。
+#
+# 设计依据：宝马 E 系列/F 系列仪表盘的传统配色——所有数字、刻度、警告
+# 都用同一种琥珀橙（约 #FF7A00），背景纯黑。单色系的好处是夜间不刺眼、
+# 且远距离辨识度高。
+
+id   = "bmw"
+name = "BMW"
+
+author      = "steveEcode"
+description = "Classic BMW cluster amber on black."
+
+[colors]
+bg             = 0x000000
+ring           = 0xFF7A00
+arc_track      = 0x2A1500
+arc_indicator  = 0xFF8A1F
+text_primary   = 0xFF9A33
+text_secondary = 0xB35A00
+needle         = 0xFF5500
+panel          = 0x140900
+
+[bezel]
+style_id = 0

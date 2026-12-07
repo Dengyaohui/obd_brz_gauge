@@ -1,0 +1,24 @@
+# NEON — cyan/violet cyberpunk night look.
+# NEON —— 青紫霓虹赛博风。
+#
+# 外圈青、内弧紫、指针品红撞色。适合夜间街道/改装车风格，
+# 深紫背景让霓虹色更"发光"。
+
+id   = "neon"
+name = "NEON"
+
+author      = "steveEcode"
+description = "Cyan and violet neon on deep purple."
+
+[colors]
+bg             = 0x070310
+ring           = 0x00E5FF
+arc_track      = 0x1B0E33
+arc_indicator  = 0xB14BFF
+text_primary   = 0xEAE6FF
+text_secondary = 0x8E7CC3
+needle         = 0xFF2D95
+panel          = 0x120A22
+
+[bezel]
+style_id = 0

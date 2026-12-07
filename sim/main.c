@@ -152,6 +152,7 @@ static void print_usage(void)
     printf("  --page NAME     按名字打开页面，例如 --page settings\n");
     printf("  --lang en|zh    界面语言（默认 en）\n");
     printf("  --scale N       窗口放大倍数 1~6（默认 2）\n");
+    printf("  --theme N       主题槽位号（0=default 1=amber 2=ocean 3=bmw 4=bmwmodern 5=neon 6=ice）\n");
     printf("  --screenshot P  渲染若干帧后把整屏存成 BMP 到 P，然后退出\n");
     printf("  --list          列出所有页面后退出\n\n");
     printf("页面列表:\n");
@@ -204,6 +205,11 @@ int main(int argc, char **argv)
             char buf[8];
             _snprintf(buf, sizeof(buf), "%d", atoi(argv[++i]));
             _putenv_s("SIM_SCALE", buf);
+        } else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) {
+            // 主题槽位号（对应 themes/registry.txt 的第一列）
+            char buf[8];
+            _snprintf(buf, sizeof(buf), "%d", atoi(argv[++i]));
+            _putenv_s("SIM_THEME", buf);
         } else if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             // 渲染若干帧后存成 BMP 并退出，便于无人工干预地检查效果
             shot_path = argv[++i];

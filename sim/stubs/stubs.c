@@ -177,6 +177,11 @@ static void sim_cfg_defaults(void)
     memset(&s_cfg, 0, sizeof(s_cfg));
     s_cfg.protocol            = 6;        // ISO 15765-4 11b 500k
     s_cfg.theme_cfg.theme     = 0;        // DEFAULT
+    // 允许用 SIM_THEME 环境变量覆盖（--theme N 参数会设置它），方便逐套主题截图
+    {
+        const char *th = getenv("SIM_THEME");
+        if (th) s_cfg.theme_cfg.theme = (uint8_t)atoi(th);
+    }
     s_cfg.default_page        = 0;        // TEMP
     s_cfg.brightness_day      = 100;
     s_cfg.vehicle_profile_idx = 0;        // OBD2 Generic

@@ -1,0 +1,24 @@
+# BMW MODERN — orange labels, white readouts.
+# BMW MODERN —— 橙色标签 + 白色读数，层次分明。
+#
+# 和 BMW 的区别：数值用纯白，单位/名称用橙。
+# 好处是"读数"永远是最高对比度，扫一眼就知道数值，标签退到第二层。
+
+id   = "bmwmodern"
+name = "BMWMODERN"
+
+author      = "steveEcode"
+description = "Orange labels with white readouts."
+
+[colors]
+bg             = 0x000000
+ring           = 0xFF7A00
+arc_track      = 0x24262A
+arc_indicator  = 0xFF7A00
+text_primary   = 0xFFFFFF
+text_secondary = 0xFF8A1F
+needle         = 0xFF7A00
+panel          = 0x111214
+
+[bezel]
+style_id = 0

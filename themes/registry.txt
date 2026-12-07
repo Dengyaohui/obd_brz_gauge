@@ -31,3 +31,7 @@
 0  default
 1  amber
 2  ocean
+3  bmw
+4  bmwmodern
+5  neon
+6  ice

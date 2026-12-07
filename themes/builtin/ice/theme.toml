@@ -1,0 +1,24 @@
+# ICE — cool white/blue, modern car infotainment look.
+# ICE —— 冷白冰蓝，现代车机风格。
+#
+# 高亮度冷色调，白天强光下最清晰；红色指针形成唯一暖色对比，
+# 视线找指针最快。
+
+id   = "ice"
+name = "ICE"
+
+author      = "steveEcode"
+description = "Cool white and ice blue with a red needle."
+
+[colors]
+bg             = 0x05080C
+ring           = 0xD8F1FF
+arc_track      = 0x1A2733
+arc_indicator  = 0x4FC3F7
+text_primary   = 0xFFFFFF
+text_secondary = 0x8FB8CC
+needle         = 0xFF3B30
+panel          = 0x101820
+
+[bezel]
+style_id = 0

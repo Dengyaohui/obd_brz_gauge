@@ -83,12 +83,12 @@ void ui_ScreenPageNeedle_screen_init(void)
     lv_obj_set_style_border_width(ui_NeedleMeter, 0, LV_PART_MAIN);
     // Tick number font
     lv_obj_set_style_text_font(ui_NeedleMeter, &ui_font_FontTypoderSize16, LV_PART_TICKS);
-    lv_obj_set_style_text_color(ui_NeedleMeter, lv_color_hex(0x666666), LV_PART_TICKS);
+    lv_obj_set_style_text_color(ui_NeedleMeter, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_TICKS);
 
     ui_NeedleScale = lv_meter_add_scale(ui_NeedleMeter);
     // Dim the ticks so the needle stands out
     lv_meter_set_scale_ticks(ui_NeedleMeter, ui_NeedleScale, 21, 1, 6, ui_theme_color_lv(UI_COLOR_ARC_TRACK));
-    lv_meter_set_scale_major_ticks(ui_NeedleMeter, ui_NeedleScale, 5, 2, 10, lv_color_hex(0x555555), 14);
+    lv_meter_set_scale_major_ticks(ui_NeedleMeter, ui_NeedleScale, 5, 2, 10, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), 14);
     lv_meter_set_scale_range(ui_NeedleMeter, ui_NeedleScale, 0, 100, 270, 135); // placeholder, apply_source resets it
 
     // Needle: themed artwork if the active theme ships some, otherwise a drawn
@@ -114,7 +114,7 @@ void ui_ScreenPageNeedle_screen_init(void)
     ui_NeedleNameLabel = lv_label_create(ui_ScreenPageNeedle);
     lv_label_set_text(ui_NeedleNameLabel, "");
     lv_obj_set_style_text_font(ui_NeedleNameLabel, I18N_FONT(&ui_font_FontTypoderSize20), LV_PART_MAIN);   // 20 px: the data-item name is localised
-    lv_obj_set_style_text_color(ui_NeedleNameLabel, lv_color_hex(0xAAAAAA), LV_PART_MAIN);
+    lv_obj_set_style_text_color(ui_NeedleNameLabel, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
     lv_obj_set_style_text_align(ui_NeedleNameLabel, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(ui_NeedleNameLabel, LV_ALIGN_CENTER, 0, -52);
 
