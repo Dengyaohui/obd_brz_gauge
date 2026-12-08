@@ -107,8 +107,45 @@ idf_component_register(SRC_DIRS
                     nvs_flash
                     app_update
                     json)
-# Auto-generate the bootmedia SPIFFS image; flashed together via idf.py flash
-spiffs_create_partition_image(bootmedia ${CMAKE_CURRENT_SOURCE_DIR}/../bootmedia/slot_a FLASH_IN_PROJECT)
+# ---------------------------------------------------------------------------
+#  bootmedia 分区：生成**裸镜像**，不是 SPIFFS 文件系统镜像
+#
+#  设备端 app_obd_dsp/boot_media_mount.c 用 esp_partition_read() 按固定偏移裸读：
+#      0x0000  boot_block.txt 的内容（纯文本 manifest）
+#      0x1000  boot_block.bin 的内容（压缩动画）
+#
+#  这里以前用的是 spiffs_create_partition_image()，它生成的是 SPIFFS 文件系统：
+#  偏移 0 是 SPIFFS 对象索引表（实测 01 80 01 00 ...），不是 manifest 文本。
+#  设备端 manifest_present() 要求首字节是 'a'..'z'，读到 0x01 就判定"没有动画"，
+#  结果**出厂默认开机动画被静默跳过**（不报错、不卡死，就是没有动画）。
+#  App 上传的动画走裸写，所以那条路径一直是好的——只有出厂资源这条是断的。
+#
+#  改成裸镜像后：打包方式与运行时读取方式一致。
+# ---------------------------------------------------------------------------
+idf_build_get_property(python PYTHON)
+set(BOOTMEDIA_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bootmedia/slot_a")
+set(BOOTMEDIA_IMG     "${CMAKE_BINARY_DIR}/bootmedia.bin")
+
+add_custom_command(
+    OUTPUT "${BOOTMEDIA_IMG}"
+    COMMAND ${python} "${CMAKE_SOURCE_DIR}/tools/make_bootmedia_image.py"
+            --src "${BOOTMEDIA_SRC_DIR}"
+            --out "${BOOTMEDIA_IMG}"
+    DEPENDS
+        "${CMAKE_SOURCE_DIR}/tools/make_bootmedia_image.py"
+        "${BOOTMEDIA_SRC_DIR}/boot_block.txt"
+        "${BOOTMEDIA_SRC_DIR}/boot_block.bin"
+    COMMENT "Packing bootmedia raw partition image"
+    VERBATIM)
+
+add_custom_target(bootmedia_bin ALL DEPENDS "${BOOTMEDIA_IMG}")
+
+set_property(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" APPEND PROPERTY
+    ADDITIONAL_CLEAN_FILES "${BOOTMEDIA_IMG}")
+
+# idf.py flash 时一并烧录到 bootmedia 分区
+esptool_py_flash_to_partition(flash "bootmedia" "${BOOTMEDIA_IMG}")
+add_dependencies(flash bootmedia_bin)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     OBD_GAUGE_GIT_HASH="${OBD_GAUGE_GIT_HASH}"
     OBD_GAUGE_GIT_BRANCH="${OBD_GAUGE_GIT_BRANCH_SAFE}"
