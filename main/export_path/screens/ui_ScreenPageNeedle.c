@@ -158,7 +158,7 @@ void ui_ScreenPageNeedleConfig_screen_init(void)
     lv_obj_t *title = lv_label_create(ui_ScreenPageNeedleConfig);
     lv_label_set_text(title, ui_i18n(STR_DATA_SOURCE));
     lv_obj_set_style_text_font(title, I18N_FONT(&ui_font_FontTypoderSize24), LV_PART_MAIN);   // Chinese title needs the CJK face
-    lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, ui_theme_color_lv(UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_CENTER, 0, -110);
 
     // Build the selectable sources for the current vehicle profile (includes BOOST only with turbo), then generate the options string
@@ -188,7 +188,7 @@ void ui_ScreenPageNeedleConfig_screen_init(void)
     lv_obj_t *hint = lv_label_create(ui_ScreenPageNeedleConfig);
     lv_label_set_text(hint, ui_i18n(STR_SWIPE_BACK));
     lv_obj_set_style_text_font(hint, I18N_FONT(&ui_font_FontTypoderSize16), LV_PART_MAIN);   // was montserrat_12: no CJK glyphs, and 12 px is too small to read
-    lv_obj_set_style_text_color(hint, lv_color_hex(0x555555), LV_PART_MAIN);
+    lv_obj_set_style_text_color(hint, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
     lv_obj_align(hint, LV_ALIGN_CENTER, 0, 120);
 
     lv_obj_move_foreground(ring);   // bring the ring to the front
