@@ -86,6 +86,9 @@ static bool    s_intro_shown = false;
 static volatile bool s_boot_video_active = false;
 static volatile bool s_boot_video_done = false;
 static volatile bool s_boot_video_ready = false;
+// VIDEO 模式下动画资源加载失败（manifest 损坏 / 分区缺失 / 播放器初始化失败）。
+// 置位后开机流程回退去播 RACE 文字动画，避免"闪一下 Logo 就进 UI"。
+static volatile bool s_boot_video_failed = false;
 static int64_t s_boot_video_start_us = 0;
 static lv_obj_t *s_boot_video_screen = NULL;
 static lv_timer_t *s_boot_video_timer = NULL;
@@ -562,9 +565,13 @@ bool ui_ext_boot_video_tick(void)
                 lv_obj_del(s_boot_video_screen);
                 s_boot_video_screen = NULL;
                 s_boot_video_done = true;
+                s_boot_video_failed = true;   // 回退：转去播 RACE 文字动画
+                ESP_LOGW(TAG, "Boot video load failed, falling back to RACE intro");
             }
         } else {
             s_boot_video_done = true;
+            s_boot_video_failed = true;       // bootmedia 分区缺失，同样回退
+            ESP_LOGW(TAG, "bootmedia partition missing, falling back to RACE intro");
         }
     }
     // Phase 2: wait for the sync signal before playing
@@ -627,16 +634,25 @@ void ui_ext_intro_tick(bool is_slave)
         int64_t now_us = esp_timer_get_time();
         if (s_boot_start_us == 0) s_boot_start_us = now_us;
         int64_t boot_el = now_us - s_boot_start_us;
-        bool intro_en = nvs_intro_enable_get();
+        // 注意：nvs_intro_enable_get() 返回 uint8_t（0=OFF 1=RACE 2=VIDEO）。
+        // 这里**不能**用 bool：存进 bool 会被压成 0/1，于是 `intro_en == 2` 永远为假，
+        // 而 VIDEO(2) 反而满足 `intro_en == 1`，被误判成 RACE。
+        uint8_t intro_en = nvs_intro_enable_get();
         bool in_showroom_intro = s_showroom_active && showroom_slot_to_page(s_showroom_slot) == 2;
+
+        // VIDEO 模式的动画资源缺失/损坏时，回退播放 RACE 文字动画。
+        // 注意 RACE 原本只在多表联动（有在线从机）时才播；回退场景必须强制在单机也播，
+        // 否则"回退"等于什么都不播，等于没做。
+        bool video_fallback_race = (intro_en == 2 && s_boot_video_failed);
+        bool race_mode = (intro_en == 1) || video_fallback_race;
 
         if (!is_slave || in_showroom_intro) {
             if (s_intro_step == 0) {
-                if (in_showroom_intro || (intro_en == 1 && espnow_master_online_slaves() > 0)) {
+                if (in_showroom_intro || (race_mode && espnow_master_online_slaves() > 0) || video_fallback_race) {
                     s_intro_start_us = now_us;
                     s_intro_step = 1;
-                } else if ((intro_en != 1 && boot_el > 1000000) ||
-                           (intro_en == 1 && boot_el > 3000000)) {
+                } else if ((!race_mode && boot_el > 1000000) ||
+                           (race_mode && boot_el > 3000000)) {
                     s_intro_step = 255;
                 }
             } else if (s_intro_step != 255) {

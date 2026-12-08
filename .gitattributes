@@ -54,3 +54,5 @@ CMakeLists.txt text
 *.otf  binary
 *.zip  binary
 *.7z   binary
+# ---- bootmedia：设备端按固定偏移裸读，字节必须原样保留，禁止任何行尾转换 ----
+bootmedia/** -text
