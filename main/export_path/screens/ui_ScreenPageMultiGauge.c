@@ -62,7 +62,7 @@ static void make_mg_label(lv_obj_t *parent, const char *txt, int y)
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, txt);
     lv_obj_set_style_text_font(l, I18N_FONT(&ui_font_FontTypoderSize16), LV_PART_MAIN);
-    lv_obj_set_style_text_color(l, lv_color_hex(0x888888), LV_PART_MAIN);
+    lv_obj_set_style_text_color(l, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
     lv_obj_align(l, LV_ALIGN_CENTER, 0, y);
 }
 
@@ -92,7 +92,7 @@ void ui_ScreenPageMultiGauge_screen_init(void)
     lv_obj_t *title = lv_label_create(ui_ScreenPageMultiGauge);
     lv_label_set_text(title, ui_i18n(STR_MULTI_GAUGE));
     lv_obj_set_style_text_font(title, I18N_FONT(&ui_font_FontTypoderSize20), LV_PART_MAIN);
-    lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, ui_theme_color_lv(UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_CENTER, 0, -98);
 
     // Row 1: MODE
@@ -109,7 +109,7 @@ void ui_ScreenPageMultiGauge_screen_init(void)
     s_lbl_pos = lv_label_create(ui_ScreenPageMultiGauge);
     lv_label_set_text(s_lbl_pos, ui_i18n(STR_POS));
     lv_obj_set_style_text_font(s_lbl_pos, I18N_FONT(&ui_font_FontTypoderSize16), LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_lbl_pos, lv_color_hex(0x888888), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_lbl_pos, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
     lv_obj_align(s_lbl_pos, LV_ALIGN_CENTER, 0, -6);
     s_roller_pos = lv_roller_create(ui_ScreenPageMultiGauge);
     lv_obj_set_style_clip_corner(s_roller_pos, true, 0);
@@ -127,7 +127,7 @@ void ui_ScreenPageMultiGauge_screen_init(void)
     s_lbl_intro = lv_label_create(ui_ScreenPageMultiGauge);
     lv_label_set_text(s_lbl_intro, ui_i18n(STR_INTRO));
     lv_obj_set_style_text_font(s_lbl_intro, I18N_FONT(&ui_font_FontTypoderSize16), LV_PART_MAIN);
-    lv_obj_set_style_text_color(s_lbl_intro, lv_color_hex(0x888888), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_lbl_intro, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
     lv_obj_align(s_lbl_intro, LV_ALIGN_CENTER, 0, 56);
     s_roller_intro = lv_roller_create(ui_ScreenPageMultiGauge);
     lv_obj_set_style_clip_corner(s_roller_intro, true, 0);

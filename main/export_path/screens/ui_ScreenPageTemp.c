@@ -58,7 +58,7 @@ static void make_row(lv_obj_t *parent, lv_obj_t **name_out, lv_obj_t **val_out,
     lv_label_set_long_mode(*val_out, LV_LABEL_LONG_CLIP);   // no wrap for overly long values
     lv_label_set_text(*val_out, "--");
     lv_obj_set_style_text_font(*val_out, &ui_font_FontTypoderSize40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(*val_out, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_text_color(*val_out, ui_theme_color_lv(UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_set_width(*val_out, 150);
     lv_obj_set_style_text_align(*val_out, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
     lv_obj_align(*val_out, LV_ALIGN_LEFT_MID, 62, cy);
@@ -86,7 +86,7 @@ static void make_hdiv(lv_obj_t *parent, lv_coord_t y, lv_coord_t w)
     lv_obj_remove_style_all(div);
     lv_obj_set_size(div, w, 1);
     lv_obj_align(div, LV_ALIGN_CENTER, 0, y);
-    lv_obj_set_style_bg_color(div, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(div, ui_theme_color_lv(UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(div, 50, LV_PART_MAIN);
     lv_obj_clear_flag(div, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 }

@@ -43,7 +43,7 @@ static lv_obj_t *create_info_tile(lv_obj_t *parent,
     lv_obj_t *lbl_val = lv_label_create(parent);
     lv_label_set_text(lbl_val, "--");
     lv_obj_set_style_text_font(lbl_val, &ui_font_FontTypoderSize40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(lbl_val, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_text_color(lbl_val, ui_theme_color_lv(UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
     lv_obj_set_width(lbl_val, 120);
     lv_obj_set_style_text_align(lbl_val, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(lbl_val, LV_ALIGN_CENTER, cx, cy + 2);
@@ -52,7 +52,7 @@ static lv_obj_t *create_info_tile(lv_obj_t *parent,
     lv_obj_t *lbl_unit = lv_label_create(parent);
     lv_label_set_text(lbl_unit, unit);
     lv_obj_set_style_text_font(lbl_unit, &ui_font_FontTypoderSize20, LV_PART_MAIN);
-    lv_obj_set_style_text_color(lbl_unit, lv_color_hex(0x888888), LV_PART_MAIN);
+    lv_obj_set_style_text_color(lbl_unit, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
     lv_obj_align(lbl_unit, LV_ALIGN_CENTER, cx, cy + 34);
     if (unit_out) *unit_out = lbl_unit;
 
@@ -67,7 +67,7 @@ static void create_hdiv(lv_obj_t *parent, lv_coord_t y, lv_coord_t w)
     lv_obj_set_width(div, w);
     lv_obj_set_height(div, 1);
     lv_obj_align(div, LV_ALIGN_CENTER, 0, y);   // center of div at (parent_cx, parent_cy+y)
-    lv_obj_set_style_bg_color(div, lv_color_hex(0x333333), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(div, ui_theme_color_lv(UI_COLOR_ARC_TRACK), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(div, 255, LV_PART_MAIN);
     lv_obj_clear_flag(div, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 }
@@ -80,7 +80,7 @@ static void create_vdiv(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t
     lv_obj_set_width(div, 1);
     lv_obj_set_height(div, h);
     lv_obj_align(div, LV_ALIGN_CENTER, x, y);
-    lv_obj_set_style_bg_color(div, lv_color_hex(0x333333), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(div, ui_theme_color_lv(UI_COLOR_ARC_TRACK), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(div, 255, LV_PART_MAIN);
     lv_obj_clear_flag(div, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 }
@@ -100,7 +100,7 @@ void ui_ScreenPageInfo_screen_init(void)
     lv_obj_t *title = lv_label_create(ui_ScreenPageInfo);
     lv_label_set_text(title, ui_i18n(STR_INFO));
     lv_obj_set_style_text_font(title, I18N_FONT(&ui_font_FontTypoderSize20), LV_PART_MAIN);
-    lv_obj_set_style_text_color(title, lv_color_hex(0x666666), LV_PART_MAIN);
+    lv_obj_set_style_text_color(title, ui_theme_color_lv(UI_COLOR_TEXT_SECONDARY), LV_PART_MAIN);
     lv_obj_align(title, LV_ALIGN_CENTER, 0, -148);
 
     // Grid dividers
