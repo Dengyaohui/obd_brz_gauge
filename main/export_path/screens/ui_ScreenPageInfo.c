@@ -44,7 +44,12 @@ static lv_obj_t *create_info_tile(lv_obj_t *parent,
     lv_label_set_text(lbl_val, "--");
     lv_obj_set_style_text_font(lbl_val, &ui_font_FontTypoderSize40, LV_PART_MAIN);
     lv_obj_set_style_text_color(lbl_val, ui_theme_color_lv(UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
-    lv_obj_set_width(lbl_val, 120);
+    // Width follows the text instead of a fixed 120px. With a fixed width and LVGL's default
+    // LV_LABEL_LONG_WRAP, a 4-digit value (e.g. RPM 1234 at Size40) exceeded the box and wrapped
+    // onto a second line, which broke the tile. LV_SIZE_CONTENT keeps the label exactly as wide as
+    // its text (so it can never wrap), and CLIP is a belt-and-braces guard for absurd values.
+    lv_obj_set_width(lbl_val, LV_SIZE_CONTENT);
+    lv_label_set_long_mode(lbl_val, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_align(lbl_val, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_align(lbl_val, LV_ALIGN_CENTER, cx, cy + 2);
 

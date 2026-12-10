@@ -24,7 +24,13 @@ static const vehicle_profile_t s_profiles[] = {
             .secondary = OIL_TEMP_MODE_NONE,
             .tertiary = OIL_TEMP_MODE_NONE,
         },
-        .has_boost = false,                // Generic defaults to NA; turbo cars can still use standard 010B (manual enable)
+        // Query the standard MAP PID (01 0B) on every car.
+        // Turbo cars then show positive boost; naturally aspirated cars show manifold vacuum
+        // (a NA engine idles around -0.5 bar) instead of staying blank. The renderer keeps the
+        // sign on purpose, so a NA car reading negative is correct data, not an error.
+        // This used to be `false` ("Generic defaults to NA"), which meant every OBD2 Generic
+        // user never even sent 01 0B — turbo cars showed an empty boost field.
+        .has_boost = true,
         // 7DF functional addressing — same as phone apps (Torque / Car Scanner).
         // Without this the ELM init sequence sends ATSH7E0 (physical addressing to the engine ECU).
         // Most cars only answer standard OBD PIDs on the 7DF broadcast, so with 7E0 every PID
