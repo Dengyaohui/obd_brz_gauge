@@ -41,3 +41,6 @@ tools/elm_pids
 tools/pids_full.csv
 # 本机硬件版本覆盖（tools/set_hw_version.ps1 生成，不进仓库）
 sdkconfig.defaults.local
+# bootmedia 打包中间产物（由脚本从 gif 生成，最终产物是 bootmedia/slot_a/）
+bootmedia/source/prepared/frame0.png
+bootmedia/source/prepared/out/
