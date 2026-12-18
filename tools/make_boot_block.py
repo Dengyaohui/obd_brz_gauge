@@ -268,6 +268,7 @@ def main():
             f"frame_count={frame_count}",
             f"duration_ms={duration_ms}",
             f"stream_format={stream_format}",
+            f"binary_size={data_path.stat().st_size}",
             "data_file=boot_block.bin",
         ]
         manifest_path.write_text("\n".join(manifest_lines) + "\n")
