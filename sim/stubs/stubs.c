@@ -438,6 +438,16 @@ SIM_WEAK void ui_rpm_flash_test_start(void) {}
 SIM_WEAK void ui_rpm_warn_refresh_from_nvs(void) {}
 SIM_WEAK void ui_ext_tick(void) {}
 
+// 设置页「恢复出厂开机动画」：真机上是把 bootmedia 分区重写成嵌入固件的出厂动画。
+// 模拟器不编译 boot_media_mount.c，这里直接报成功 —— 确认后页面会调 esp_restart()，
+// 即模拟器的“退出”。
+SIM_WEAK bool boot_media_restore_factory(void)
+{
+    printf("[sim] 恢复出厂开机动画（模拟器桩，直接成功）\n");
+    fflush(stdout);
+    return true;
+}
+
 // 页面的事件回调不在这里：ui_globals.c（由 gen_ui_stubs.py 生成）已经用弱符号
 // 统一兜底了 ui.h 里的全部 ui_event_*，重复定义会冲突。
 

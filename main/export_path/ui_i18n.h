@@ -168,6 +168,14 @@ typedef enum {
     STR_MG_POS_NAMES,           // "1\n2\n3"                (index = position - 1)
     STR_MG_INTRO_NAMES,         // "OFF\nRACE\nVIDEO"       (index = intro_enable)
 
+    // Settings page: restore factory boot animation button + confirm dialog
+    STR_RESTORE_BOOT_ANIM,      // settings row label
+    STR_RESTORE_MSG,            // dialog body
+    STR_RESTORE_CONFIRM,        // dialog confirm button
+    STR_RESTORE_CANCEL,         // dialog cancel button
+    STR_RESTORE_BUSY,           // shown while the partition is rewritten
+    STR_RESTORE_FAILED,         // shown if the rewrite failed
+
     STR__COUNT
 } ui_str_id_t;
 

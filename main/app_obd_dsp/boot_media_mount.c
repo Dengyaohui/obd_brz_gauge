@@ -8,6 +8,7 @@
 #include "app_obd_dsp/boot_media_mount.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esp_log.h"
 #include "esp_partition.h"
@@ -222,6 +223,94 @@ esp_err_t boot_media_raw_read_bin(uint8_t *buf, size_t size, size_t *out_len)
 size_t boot_media_raw_manifest_max(void)
 {
     return BOOTMEDIA_MANIFEST_MAX;
+}
+
+/* --- factory animation baked into the firmware (target_add_binary_data) --- */
+
+extern const uint8_t bootmedia_factory_txt_start[] asm("_binary_bootmedia_factory_txt_start");
+extern const uint8_t bootmedia_factory_txt_end[]   asm("_binary_bootmedia_factory_txt_end");
+extern const uint8_t bootmedia_factory_bin_start[] asm("_binary_bootmedia_factory_bin_start");
+extern const uint8_t bootmedia_factory_bin_end[]   asm("_binary_bootmedia_factory_bin_end");
+
+// Size of the binary currently referenced by the manifest in flash, or 0 when
+// the manifest is absent/unparsable/has no binary_size= field.
+static size_t current_animation_binary_size(bool *out_has_manifest)
+{
+    static uint8_t manifest[BOOTMEDIA_MANIFEST_MAX + 1];
+    bool present = manifest_present();
+    if (out_has_manifest) *out_has_manifest = present;
+    if (!present) return 0;
+
+    if (boot_media_raw_read_manifest(manifest, BOOTMEDIA_MANIFEST_MAX) != ESP_OK) {
+        return 0;
+    }
+    manifest[BOOTMEDIA_MANIFEST_MAX] = '\0';
+
+    const char *key = strstr((const char *)manifest, "binary_size=");
+    if (!key) return 0;
+    const char *val = key + strlen("binary_size=");
+    char *end = NULL;
+    unsigned long n = strtoul(val, &end, 10);
+    if (end == val || n == 0) return 0;
+    return (size_t)n;
+}
+
+bool boot_media_restore_factory(void)
+{
+    const esp_partition_t *p = get_partition();
+    if (!p) return false;
+
+    const size_t manifest_len = (size_t)(bootmedia_factory_txt_end - bootmedia_factory_txt_start);
+    const size_t bin_len = (size_t)(bootmedia_factory_bin_end - bootmedia_factory_bin_start);
+    const size_t data_max = p->size - BOOTMEDIA_BIN_OFFSET;
+    if (manifest_len == 0 || manifest_len > BOOTMEDIA_MANIFEST_MAX || bin_len == 0 || bin_len > data_max) {
+        ESP_LOGE(TAG, "factory animation blob invalid: manifest=%u bin=%u max=%u",
+                 (unsigned)manifest_len, (unsigned)bin_len, (unsigned)data_max);
+        return false;
+    }
+
+    // Erase every sector the old animation used (the old binary may be larger
+    // than the factory one). If the old manifest exists but has no binary_size
+    // field, its size is unknown, so erase the whole data area to be safe.
+    bool has_old = false;
+    size_t old_bin_len = current_animation_binary_size(&has_old);
+    if (old_bin_len > data_max) old_bin_len = data_max;
+    if (has_old && old_bin_len == 0) old_bin_len = data_max;
+    size_t erase_len = bin_len > old_bin_len ? bin_len : old_bin_len;
+    erase_len = (erase_len + 0xFFFu) & ~(size_t)0xFFFu;
+
+    // 1) Invalidate the manifest first: if anything below fails, the player
+    //    sees "no animation" instead of half-new/half-old bytes.
+    esp_err_t err = esp_partition_erase_range(p, BOOTMEDIA_MANIFEST_OFFSET, BOOTMEDIA_MANIFEST_MAX);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "restore: manifest erase failed: %s", esp_err_to_name(err));
+        return false;
+    }
+
+    // 2) Erase the old binary (whole sectors).
+    err = esp_partition_erase_range(p, BOOTMEDIA_BIN_OFFSET, (uint32_t)erase_len);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "restore: data erase failed: %s", esp_err_to_name(err));
+        return false;
+    }
+
+    // 3) Write the factory binary, then the manifest last (the manifest in
+    //    flash always points at complete data; same order the uploader uses).
+    err = boot_media_raw_write((uint32_t)manifest_len, bootmedia_factory_bin_start,
+                               bin_len, (uint32_t)manifest_len);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "restore: binary write failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    err = boot_media_raw_write(0, bootmedia_factory_txt_start, manifest_len, (uint32_t)manifest_len);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "restore: manifest write failed: %s", esp_err_to_name(err));
+        return false;
+    }
+
+    ESP_LOGI(TAG, "factory boot animation restored: data=%u bytes, erased=%u bytes",
+             (unsigned)bin_len, (unsigned)erase_len);
+    return true;
 }
 
 

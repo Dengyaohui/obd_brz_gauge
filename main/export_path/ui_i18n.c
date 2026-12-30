@@ -267,6 +267,13 @@ static const char *const s_strings_en[STR__COUNT] = {
     [STR_MG_MODE_NAMES]         = "MASTER\nSLAVE\nALONE",
     [STR_MG_POS_NAMES]          = "1\n2\n3",
     [STR_MG_INTRO_NAMES]        = "OFF\nRACE\nVIDEO",
+
+    [STR_RESTORE_BOOT_ANIM]     = "RESTORE BOOT ANIMATION",
+    [STR_RESTORE_MSG]           = "Deletes the current animation and restores the factory one. The device will restart.",
+    [STR_RESTORE_CONFIRM]       = "RESTORE",
+    [STR_RESTORE_CANCEL]        = "CANCEL",
+    [STR_RESTORE_BUSY]          = "Restoring factory animation...",
+    [STR_RESTORE_FAILED]        = "Restore failed, please retry",
 };
 
 // ---------------------------------------------------------------------------
@@ -383,6 +390,13 @@ static const char *const s_strings_zh[STR__COUNT] = {
     [STR_MG_MODE_NAMES]         = "主机\n从机\n单机",
     [STR_MG_POS_NAMES]          = "1\n2\n3",
     [STR_MG_INTRO_NAMES]        = "关\n赛道\n视频",
+
+    [STR_RESTORE_BOOT_ANIM]     = "恢复出厂开机动画",
+    [STR_RESTORE_MSG]           = "将删除当前开机动画，并恢复为出厂动画。完成后设备会自动重启。",
+    [STR_RESTORE_CONFIRM]       = "确认",
+    [STR_RESTORE_CANCEL]        = "取消",
+    [STR_RESTORE_BUSY]          = "正在恢复出厂动画...",
+    [STR_RESTORE_FAILED]        = "恢复失败，请重试",
 };
 
 static const char *const *table_for(ui_lang_t lang)

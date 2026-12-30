@@ -146,6 +146,15 @@ set_property(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" APPEND PROPERTY
 # idf.py flash 时一并烧录到 bootmedia 分区
 esptool_py_flash_to_partition(flash "bootmedia" "${BOOTMEDIA_IMG}")
 add_dependencies(flash bootmedia_bin)
+
+# 出厂开机动画的“源码”副本（= bootmedia/slot_a）嵌入 app 镜像，供设置页的
+# “恢复出厂开机动画”按钮把 bootmedia 分区重写回出厂内容。数据只有约 150 KB，
+# 与 build/bootmedia.bin 用的是同一份文件，改出厂动画只需改 bootmedia/slot_a。
+target_add_binary_data(${COMPONENT_LIB}
+    "${BOOTMEDIA_SRC_DIR}/boot_block.bin" BINARY RENAME_TO bootmedia_factory_bin)
+target_add_binary_data(${COMPONENT_LIB}
+    "${BOOTMEDIA_SRC_DIR}/boot_block.txt" BINARY RENAME_TO bootmedia_factory_txt)
+
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     OBD_GAUGE_GIT_HASH="${OBD_GAUGE_GIT_HASH}"
     OBD_GAUGE_GIT_BRANCH="${OBD_GAUGE_GIT_BRANCH_SAFE}"

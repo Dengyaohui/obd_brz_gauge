@@ -8,6 +8,7 @@
 #include "bsp_obd_dsp/nvs_storage.h"
 #include "bsp_obd_dsp/lcd_driver/ST77916.h"
 #include "app_obd_dsp/vehicle_profiles.h"
+#include "app_obd_dsp/boot_media_mount.h"
 #include "../ui_i18n.h"
 #include "esp_system.h"
 
@@ -104,6 +105,150 @@ static void on_theme_roller_change(lv_event_t *e)
     uint8_t selected = (uint8_t)lv_roller_get_selected(s_roller_theme);
     ui_theme_set_active(selected);   // writes theme_cfg.theme to NVS
     esp_restart();
+}
+
+// ---------------------------------------------------------------------------
+//  Restore factory boot animation
+//
+//  A destructive action, so it is a plain tap on a normal row followed by an
+//  explicit confirmation dialog. Long-press was considered and rejected: this
+//  page is a scroll list (the gesture would fight scrolling) and a long-press
+//  has no visible affordance on a touchscreen with no hover.
+//
+//  The dialog is a full-screen FLOATING overlay parented to the page's screen,
+//  so it stays fixed over the scrolling rows, bezel ring and black ear image.
+//  Tapping the dimmed backdrop cancels.
+// ---------------------------------------------------------------------------
+static lv_obj_t *s_restore_overlay = NULL;
+static lv_obj_t *s_restore_msg = NULL;
+static lv_obj_t *s_restore_cancel_btn = NULL;
+static lv_obj_t *s_restore_confirm_btn = NULL;
+
+static void restore_dialog_close(void)
+{
+    if (s_restore_overlay) {
+        lv_obj_del(s_restore_overlay);
+        s_restore_overlay = NULL;
+        s_restore_msg = NULL;
+        s_restore_cancel_btn = NULL;
+        s_restore_confirm_btn = NULL;
+    }
+}
+
+static void on_restore_overlay_click(lv_event_t *e)
+{
+    // Clicks on the dialog panel/buttons do not bubble, so any click arriving
+    // here is a tap on the dimmed backdrop: treat it as "cancel".
+    (void)e;
+    restore_dialog_close();
+}
+
+static void on_restore_cancel(lv_event_t *e)
+{
+    (void)e;
+    restore_dialog_close();
+}
+
+static void on_restore_confirm(lv_event_t *e)
+{
+    (void)e;
+    if (!s_restore_overlay) return;
+
+    // Hide both buttons first: a second tap must not start a second erase.
+    lv_obj_add_flag(s_restore_cancel_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(s_restore_confirm_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(s_restore_msg, ui_i18n(STR_RESTORE_BUSY));
+    lv_obj_set_style_text_color(s_restore_msg, ui_theme_color_lv(UI_COLOR_TEXT_PRIMARY), LV_PART_MAIN);
+    lv_refr_now(NULL);   // paint the "restoring" state before the blocking flash work
+
+    bool ok = boot_media_restore_factory();
+    if (ok) {
+        esp_restart();   // does not return; the factory animation plays from boot
+    }
+
+    // Failure: the dialog stays open so the user can retry or cancel.
+    lv_label_set_text(s_restore_msg, ui_i18n(STR_RESTORE_FAILED));
+    lv_obj_set_style_text_color(s_restore_msg, lv_color_hex(0xFF6B6B), LV_PART_MAIN);
+    lv_obj_clear_flag(s_restore_cancel_btn, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(s_restore_confirm_btn, LV_OBJ_FLAG_HIDDEN);
+}
+
+// White pill = primary action (same look as the MULTI-GAUGE row);
+// dark outlined pill = cancel, matching the dark roller palette.
+static lv_obj_t *restore_dialog_button(lv_obj_t *parent, const char *text,
+                                        int x, bool primary, lv_event_cb_t cb)
+{
+    lv_obj_t *btn = lv_btn_create(parent);
+    lv_obj_set_size(btn, 112, 36);
+    lv_obj_align(btn, LV_ALIGN_BOTTOM_MID, x, -18);
+    lv_obj_set_style_radius(btn, 18, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(btn, 0, LV_PART_MAIN);
+    if (primary) {
+        lv_obj_set_style_bg_color(btn, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(btn, 255, LV_PART_MAIN);
+        lv_obj_set_style_border_width(btn, 0, LV_PART_MAIN);
+    } else {
+        lv_obj_set_style_bg_opa(btn, 0, LV_PART_MAIN);
+        lv_obj_set_style_border_width(btn, 1, LV_PART_MAIN);
+        lv_obj_set_style_border_color(btn, lv_color_hex(0x888888), LV_PART_MAIN);
+    }
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(btn, LV_OBJ_FLAG_EVENT_BUBBLE);   // don't reach the backdrop handler
+    lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *lbl = lv_label_create(btn);
+    lv_label_set_text(lbl, text);
+    lv_obj_set_style_text_font(lbl, I18N_FONT(&ui_font_FontTypoderSize20), LV_PART_MAIN);
+    lv_obj_set_style_text_color(lbl, primary ? lv_color_hex(0x000000) : lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_center(lbl);
+    return btn;
+}
+
+static void on_restore_click(lv_event_t *e)
+{
+    (void)e;
+    if (s_restore_overlay) return;   // already open
+
+    // Dimmed full-screen backdrop (blocks the page's scroll/gestures below).
+    s_restore_overlay = lv_obj_create(lv_obj_get_screen(ui_ScreenPageSettings));
+    lv_obj_add_flag(s_restore_overlay, LV_OBJ_FLAG_FLOATING);
+    lv_obj_set_size(s_restore_overlay, 360, 360);
+    lv_obj_set_pos(s_restore_overlay, 0, 0);
+    lv_obj_set_style_bg_color(s_restore_overlay, lv_color_hex(0x000000), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_restore_overlay, 170, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_restore_overlay, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_restore_overlay, 0, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(s_restore_overlay, 0, LV_PART_MAIN);
+    lv_obj_clear_flag(s_restore_overlay, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(s_restore_overlay, on_restore_overlay_click, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *panel = lv_obj_create(s_restore_overlay);
+    lv_obj_set_size(panel, 300, 206);
+    lv_obj_center(panel);
+    lv_obj_set_style_bg_color(panel, lv_color_hex(0x222222), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(panel, 255, LV_PART_MAIN);
+    lv_obj_set_style_border_width(panel, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(panel, lv_color_hex(0x444444), LV_PART_MAIN);
+    lv_obj_set_style_radius(panel, 16, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(panel, 0, LV_PART_MAIN);
+    lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(panel, LV_OBJ_FLAG_EVENT_BUBBLE);   // clicks inside must not close the dialog
+
+    // Body text only (no separate title label) — this is the layout that was
+    // verified on the real device.
+    s_restore_msg = lv_label_create(panel);
+    lv_label_set_text(s_restore_msg, ui_i18n(STR_RESTORE_MSG));
+    lv_obj_set_style_text_font(s_restore_msg, I18N_FONT(&ui_font_FontTypoderSize16), LV_PART_MAIN);
+    lv_obj_set_style_text_color(s_restore_msg, lv_color_hex(0xCCCCCC), LV_PART_MAIN);
+    lv_label_set_long_mode(s_restore_msg, LV_LABEL_LONG_WRAP);
+    lv_obj_set_width(s_restore_msg, 264);
+    lv_obj_set_style_text_align(s_restore_msg, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_align(s_restore_msg, LV_ALIGN_TOP_MID, 0, 30);
+
+    s_restore_cancel_btn = restore_dialog_button(panel, ui_i18n(STR_RESTORE_CANCEL),
+                                                 -62, false, on_restore_cancel);
+    s_restore_confirm_btn = restore_dialog_button(panel, ui_i18n(STR_RESTORE_CONFIRM),
+                                                  62, true, on_restore_confirm);
 }
 
 void ui_ScreenPageSettings_screen_init(void)
@@ -335,6 +480,30 @@ void ui_ScreenPageSettings_screen_init(void)
     lv_obj_set_style_text_color(mg_lbl, lv_color_hex(0x000000), LV_PART_MAIN);   // black on white
     lv_obj_center(mg_lbl);
 
+    // ====== Restore factory boot animation (tap -> confirm dialog) ======
+    // Same white pill row as MULTI-GAUGE above; the confirm dialog is opened
+    // by on_restore_click. Tapping cancels, never restores immediately.
+    lv_obj_t *restore_btn = lv_btn_create(ui_ScreenPageSettings);
+    lv_obj_set_style_clip_corner(restore_btn, true, 0);
+    lv_obj_set_style_bg_color(restore_btn, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(restore_btn, 255, LV_PART_MAIN);
+    lv_obj_set_style_border_width(restore_btn, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(restore_btn, lv_color_hex(0xCCCCCC), LV_PART_MAIN);
+    lv_obj_set_style_radius(restore_btn, 8, LV_PART_MAIN);
+    lv_obj_set_size(restore_btn, LV_SIZE_CONTENT, 30);
+    lv_obj_set_style_pad_hor(restore_btn, 14, LV_PART_MAIN);
+    lv_obj_set_style_pad_ver(restore_btn, 0, LV_PART_MAIN);
+    lv_obj_align(restore_btn, LV_ALIGN_TOP_MID, 0, 426);
+    lv_obj_clear_flag(restore_btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(restore_btn, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_add_event_cb(restore_btn, on_restore_click, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *restore_lbl = lv_label_create(restore_btn);
+    lv_label_set_text(restore_lbl, ui_i18n(STR_RESTORE_BOOT_ANIM));
+    lv_obj_set_style_text_font(restore_lbl, I18N_FONT(&ui_font_FontTypoderSize20), LV_PART_MAIN);
+    lv_obj_set_style_text_color(restore_lbl, lv_color_hex(0x000000), LV_PART_MAIN);   // black on white
+    lv_obj_center(restore_lbl);
+
     // ====== Bottom spacer (no caption) ======
     // A fixed-height invisible block where the old "swipe up/down" hint used to be.
     // It adds scroll travel so the last real row (MULTI-GAUGE) can be pulled fully
@@ -343,7 +512,7 @@ void ui_ScreenPageSettings_screen_init(void)
     lv_obj_remove_style_all(bottom_gap);
     lv_obj_set_size(bottom_gap, 1, 1);                 // invisible marker
     lv_obj_set_style_bg_opa(bottom_gap, 0, LV_PART_MAIN);
-    lv_obj_align(bottom_gap, LV_ALIGN_TOP_MID, 0, 500);
+    lv_obj_align(bottom_gap, LV_ALIGN_TOP_MID, 0, 540);
     lv_obj_clear_flag(bottom_gap, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_clear_flag(bottom_gap, LV_OBJ_FLAG_SCROLLABLE);
 

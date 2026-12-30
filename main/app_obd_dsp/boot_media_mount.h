@@ -9,7 +9,8 @@
 extern "C" {
 #endif
 
-// Mount the bootmedia partition (SPIFFS); returns true on success
+// Mount the bootmedia partition (raw data partition: manifest @0, bin @0x1000);
+// returns true on success
 bool boot_media_mount(void);
 
 // Unmount
@@ -48,6 +49,12 @@ esp_err_t boot_media_raw_write(uint32_t abs_offset, const uint8_t *data, size_t 
 esp_err_t boot_media_raw_read_manifest(uint8_t *buf, size_t size);
 esp_err_t boot_media_raw_read_bin(uint8_t *buf, size_t size, size_t *out_len);
 size_t boot_media_raw_manifest_max(void);
+
+// Rebuild the bootmedia partition from the factory animation baked into the
+// firmware (bootmedia/slot_a via target_add_binary_data). Erases the manifest
+// and every sector the old/animation pair occupied, writes the factory binary
+// and finally its manifest. Returns true on success. The caller reboots.
+bool boot_media_restore_factory(void);
 
 #ifdef __cplusplus
 }
