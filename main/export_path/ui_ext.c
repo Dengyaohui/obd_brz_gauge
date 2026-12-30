@@ -96,10 +96,9 @@ static lv_timer_t *s_boot_video_timer = NULL;
 #define BOOT_VIDEO_MIN_MS 2000u
 static uint32_t s_boot_video_played_ms = 0;
 static bool    s_boot_done = false;
-
-// Video sync signals (reuses intro_step; values >5 never trigger RACE/AS/ONE rendering)
-#define VIDEO_SYNC_READY  250
-#define VIDEO_SYNC_PLAY   251
+// app_main 的全部初始化是否已经完成（见 ui_ext_boot_mark_init_done）。开机视频至少播满
+// BOOT_VIDEO_MIN_MS 且此标志为真之后才退出并进入仪表页；否则继续循环播放。
+static volatile bool s_boot_init_done = false;
 
 // "NO SIGNAL" overlay state
 static lv_obj_t *s_no_signal_lbl = NULL;
@@ -212,6 +211,31 @@ static void showroom_fake_data(void) {
  *  Boot / video helpers
  * ================================================================ */
 
+// Leave the boot video: release the player and, on a normal boot, enter the default page.
+static void boot_video_finish(uint32_t total_ms)
+{
+    ESP_LOGI(TAG, "Boot video finished: played %u ms (init %s)", (unsigned)total_ms,
+             s_boot_init_done ? "done" : "pending");
+    s_boot_video_active = false;
+    s_boot_video_ready = false;
+    boot_block_player_destroy();
+    if (s_boot_video_timer) { lv_timer_del(s_boot_video_timer); s_boot_video_timer = NULL; }
+
+    if (s_showroom_active) {
+        // showroom mode: don't switch pages, keep the last frame, let the carousel move on
+        // Keep bootmedia mounted for OTA (unmount would require 400ms+ remount during BLE callback)
+    } else {
+        // normal boot: go straight to the default page
+        s_boot_video_done = true;
+        boot_enter_default_page();
+        // Keep bootmedia mounted for OTA
+        // lv_scr_load_anim(..., true) in boot_enter_default_page already sets auto_del;
+        // LVGL frees the old screen automatically once the transition ends. Do NOT lv_obj_del
+        // manually here — touching the freed object mid-animation crashes (LoadProhibited).
+        s_boot_video_screen = NULL;
+    }
+}
+
 // Dedicated high-rate timer for video (33ms ≈ 30fps)
 static void boot_video_timer_cb(lv_timer_t *t)
 {
@@ -219,35 +243,87 @@ static void boot_video_timer_cb(lv_timer_t *t)
     int64_t now_us = esp_timer_get_time();
     uint32_t elapsed_ms = (uint32_t)((now_us - s_boot_video_start_us) / 1000);
     boot_block_player_update(elapsed_ms);
+    uint32_t total_ms = s_boot_video_played_ms + elapsed_ms;
+
     if (boot_block_player_is_finished()) {
-        // 开机动画至少显示 BOOT_VIDEO_MIN_MS 毫秒：不够就从头循环重播（showroom 演示模式不受影响）
-        uint32_t total_ms = s_boot_video_played_ms + elapsed_ms;
-        if (!s_showroom_active && total_ms < BOOT_VIDEO_MIN_MS && boot_block_player_rewind()) {
+        // 本轮播完：只有「累计 ≥ 2 秒 且 系统初始化已完成」（showroom 除外）才退出，
+        // 否则从头再播一轮，直到两个条件都满足。
+        bool can_finish = s_showroom_active ||
+                          (total_ms >= BOOT_VIDEO_MIN_MS && s_boot_init_done);
+        if (!can_finish && boot_block_player_rewind()) {
             s_boot_video_played_ms = total_ms;
             s_boot_video_start_us = esp_timer_get_time();
-            ESP_LOGI(TAG, "Boot video loop: %u/%u ms", (unsigned)total_ms, (unsigned)BOOT_VIDEO_MIN_MS);
+            ESP_LOGI(TAG, "Boot video loop: %u/%u ms (init %s)", (unsigned)total_ms,
+                     (unsigned)BOOT_VIDEO_MIN_MS, s_boot_init_done ? "done" : "pending");
             return;
         }
-        ESP_LOGI(TAG, "Boot video finished: played %u ms", (unsigned)total_ms);
-        s_boot_video_active = false;
-        s_boot_video_ready = false;
-        boot_block_player_destroy();
-        if (s_boot_video_timer) { lv_timer_del(s_boot_video_timer); s_boot_video_timer = NULL; }
-
-        if (s_showroom_active) {
-            // showroom mode: don't switch pages, keep the last frame, let the carousel move on
-            // Keep bootmedia mounted for OTA (unmount would require 400ms+ remount during BLE callback)
-        } else {
-            // normal boot: go straight to the default page
-            s_boot_video_done = true;
-            boot_enter_default_page();
-            // Keep bootmedia mounted for OTA
-            // lv_scr_load_anim(..., true) in boot_enter_default_page already sets auto_del;
-            // LVGL frees the old screen automatically once the transition ends. Do NOT lv_obj_del
-            // manually here — touching the freed object mid-animation crashes (LoadProhibited).
-            s_boot_video_screen = NULL;
-        }
+        boot_video_finish(total_ms);
+        return;
     }
+
+    // 还没播完，但已累计满 2 秒且初始化完成：立即进入仪表页，不再等这一轮结束
+    if (!s_showroom_active && total_ms >= BOOT_VIDEO_MIN_MS && s_boot_init_done) {
+        boot_video_finish(total_ms);
+    }
+}
+
+// Build the boot-video screen, load the player and start playback right away (caller holds the LVGL lock).
+static bool boot_video_begin_playback(void)
+{
+    boot_block_player_set_paths("/bootmedia/boot_block.txt", "/bootmedia/boot_block.bin");
+
+    if (!boot_media_mount()) {
+        s_boot_video_done = true;
+        s_boot_video_failed = true;       // bootmedia 分区缺失，同样回退
+        ESP_LOGW(TAG, "bootmedia partition missing, falling back to RACE intro");
+        return false;
+    }
+
+    s_boot_video_screen = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(s_boot_video_screen, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_boot_video_screen, 255, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_boot_video_screen, 0, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_boot_video_screen, 360, LV_PART_MAIN);
+    lv_obj_clear_flag(s_boot_video_screen, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *canvas = NULL;
+    if (!boot_block_player_create(s_boot_video_screen, &canvas)) {
+        lv_obj_del(s_boot_video_screen);
+        s_boot_video_screen = NULL;
+        s_boot_video_done = true;
+        s_boot_video_failed = true;   // 回退：转去播 RACE 文字动画
+        ESP_LOGW(TAG, "Boot video load failed, falling back to RACE intro");
+        return false;
+    }
+
+    // 立即显示第 1 帧并开始计时（不再等 MASTER/SLAVE 的同步信号）
+    lv_scr_load(s_boot_video_screen);
+    s_boot_video_active = true;
+    s_boot_video_start_us = esp_timer_get_time();
+    s_boot_video_played_ms = 0;
+    s_boot_video_timer = lv_timer_create(boot_video_timer_cb, 33, NULL);
+    ESP_LOGI(TAG, "Boot video started");
+    return true;
+}
+
+// app_main 在 LVGL 任务创建之后、BLE/主题/ui_init 之前调用：VIDEO 模式立刻显示并播放动画，
+// 其余初始化在后台并行执行；动画至少播 2 秒，并且等 ui_ext_boot_mark_init_done() 之后才进仪表页。
+void ui_ext_boot_video_early_start(void)
+{
+    if (nvs_intro_enable_get() != 2) return;                // not VIDEO mode
+    if (s_boot_video_active || s_boot_video_done || s_showroom_active) return;
+
+    if (boot_video_begin_playback()) {
+        // 立即点亮背光（my_timerMain 里那套延时计数会让最早几秒的画面是黑的）
+        uint8_t bright = nvs_cfg_get()->brightness_day;
+        if (bright < 10) bright = 100;
+        Set_Backlight(bright);
+    }
+}
+
+void ui_ext_boot_mark_init_done(void)
+{
+    s_boot_init_done = true;
+    ESP_LOGI(TAG, "Boot init done");
 }
 
 // Jump to the BLE scan page and mark the boot flow done (shared by slaves not bound to a master, and masters/standalone units with no OBD device configured)
@@ -543,92 +619,20 @@ float ui_ext_sweep_tick(bool is_slave, uint8_t configured_brightness)
  *  Boot animation API (called from my_timerMain)
  * ================================================================ */
 
-// Video boot mode (INTRO == 2): prepare/play the boot_block video, syncing master/slaves.
-// Returns true when my_timerMain should return early (still showing the Logo or the video is playing).
+// Video boot mode (INTRO == 2). The animation was already started early from app_main
+// (ui_ext_boot_video_early_start); it loops (≥ BOOT_VIDEO_MIN_MS) until app_main marks
+// initialization done, then boot_enter_default_page() is called from the video timer.
+// Returns true while the boot video owns the screen so my_timerMain returns early.
 bool ui_ext_boot_video_tick(void)
 {
-    uint8_t intro_val = nvs_intro_enable_get();
-    bool want_video = (intro_val == 2);
-    if (s_boot_done || s_showroom_active || s_boot_video_done || !want_video) return false;
+    if (s_boot_done || s_showroom_active || s_boot_video_done) return false;
+    if (nvs_intro_enable_get() != 2) return false;
 
-    // Phase 1: prepare the video (single app-flashed boot_block slot)
-    if (!s_boot_video_ready && !s_boot_video_active && s_boot_video_screen == NULL) {
-        boot_block_player_set_paths("/bootmedia/boot_block.txt", "/bootmedia/boot_block.bin");
-
-        if (boot_media_mount()) {
-            s_boot_video_screen = lv_obj_create(NULL);
-            lv_obj_set_style_bg_color(s_boot_video_screen, lv_color_black(), LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(s_boot_video_screen, 255, LV_PART_MAIN);
-            lv_obj_set_style_border_width(s_boot_video_screen, 0, LV_PART_MAIN);
-            lv_obj_set_style_radius(s_boot_video_screen, 360, LV_PART_MAIN);
-            lv_obj_clear_flag(s_boot_video_screen, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_t *canvas = NULL;
-            if (boot_block_player_create(s_boot_video_screen, &canvas)) {
-                // no lv_scr_load yet: keep the Logo screen, switch only when playback starts
-                s_boot_video_ready = true;
-                ESP_LOGD(TAG, "Boot video ready (logo kept)");
-            } else {
-                lv_obj_del(s_boot_video_screen);
-                s_boot_video_screen = NULL;
-                s_boot_video_done = true;
-                s_boot_video_failed = true;   // 回退：转去播 RACE 文字动画
-                ESP_LOGW(TAG, "Boot video load failed, falling back to RACE intro");
-            }
-        } else {
-            s_boot_video_done = true;
-            s_boot_video_failed = true;       // bootmedia 分区缺失，同样回退
-            ESP_LOGW(TAG, "bootmedia partition missing, falling back to RACE intro");
-        }
+    // Safety net: if the early start did not run (called before it), start now.
+    if (!s_boot_video_active && !s_boot_video_ready && s_boot_video_screen == NULL) {
+        boot_video_begin_playback();
     }
-    // Phase 2: wait for the sync signal before playing
-    if (s_boot_video_ready && !s_boot_video_active) {
-        bool should_start = false;
-        uint8_t role = nvs_cfg_get()->device_role;
-        if (role == ESPNOW_ROLE_STANDALONE) {
-            // standalone: play directly
-            should_start = true;
-        } else if (role == ESPNOW_ROLE_MASTER) {
-            // master: broadcast READY → wait for slaves to come online → wait 800ms prep → broadcast PLAY + play itself
-            // with no slave after a 5s timeout, play anyway
-            static int64_t s_master_ready_us = 0;
-            static bool s_master_slaves_seen = false;
-            if (s_master_ready_us == 0) {
-                s_master_ready_us = esp_timer_get_time();
-                s_intro_step = VIDEO_SYNC_READY;
-            }
-            if (!s_master_slaves_seen && espnow_master_online_slaves() > 0) {
-                s_master_slaves_seen = true;
-                s_master_ready_us = esp_timer_get_time();  // restart timing, wait 800ms from now
-            }
-            int64_t wait_ms = (esp_timer_get_time() - s_master_ready_us) / 1000;
-            if ((s_master_slaves_seen && wait_ms >= 800) || wait_ms > 5000) {
-                s_intro_step = VIDEO_SYNC_PLAY;
-                should_start = true;
-                s_master_ready_us = 0;
-                s_master_slaves_seen = false;
-            }
-        } else {
-            // slave: wait for the PLAY signal, 5s timeout as fallback
-            static int64_t s_slave_wait_us = 0;
-            if (s_slave_wait_us == 0) s_slave_wait_us = esp_timer_get_time();
-            int64_t wait_ms = (esp_timer_get_time() - s_slave_wait_us) / 1000;
-            int intro = s_intro_step;
-            if (intro >= VIDEO_SYNC_PLAY || wait_ms > 5000) {
-                should_start = true;
-                s_slave_wait_us = 0;
-            }
-        }
-        if (should_start) {
-            lv_scr_load(s_boot_video_screen);  // switch screens only now, keeping the Logo until the last moment
-            s_boot_video_active = true;
-            s_boot_video_start_us = esp_timer_get_time();
-            s_boot_video_played_ms = 0;
-            s_boot_video_timer = lv_timer_create(boot_video_timer_cb, 33, NULL);
-            ESP_LOGI(TAG, "Boot video started");
-        }
-    }
-    if (s_boot_video_active || s_boot_video_ready) return true;
-    return false;
+    return s_boot_video_active || s_boot_video_ready;
 }
 
 // Boot flow / Showroom Intro playback (RACE/AS/ONE).

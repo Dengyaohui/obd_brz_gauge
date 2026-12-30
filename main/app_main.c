@@ -299,13 +299,11 @@ void app_main(void)
     extern TaskHandle_t g_lvgl_task_handle;
     g_lvgl_task_handle = s_lvgl_task_handle;
 
-    /* 6.5 Initialize Bluetooth stack BEFORE UI to claim internal RAM early */
-    elm327_ble_ensure_stack_init();
-
     /* 7. Start UI - Logo displayed first, then theme loading */
     // Step 1: Show the startup screen immediately (before theme loading).
-    // VIDEO intro (intro_enable == 2) skips the SKY GAUGE logo page: show a plain black
-    // placeholder until ui_ext_boot_video_tick() switches to the boot animation.
+    // VIDEO intro (intro_enable == 2): start the boot animation right here — before BLE init,
+    // theme loading and ui_init — and let the rest of the initialization run in parallel.
+    // The animation loops (≥ 2 s) until ui_ext_boot_mark_init_done() is called at the end of app_main.
     ESP_LOGI(TAG, "Creating startup screen");
     bool show_logo_page = true;
     if (lvgl_lock(-1)) {
@@ -320,23 +318,21 @@ void app_main(void)
             lv_disp_load_scr(ui_ScreenPageLogo);
         } else {
             show_logo_page = false;
-            lv_obj_t *boot_blank = lv_obj_create(NULL);
-            lv_obj_set_style_bg_color(boot_blank, lv_color_black(), LV_PART_MAIN);
-            lv_obj_set_style_bg_opa(boot_blank, LV_OPA_COVER, LV_PART_MAIN);
-            lv_obj_set_style_border_width(boot_blank, 0, LV_PART_MAIN);
-            lv_obj_set_style_radius(boot_blank, 0, LV_PART_MAIN);
-            lv_obj_clear_flag(boot_blank, LV_OBJ_FLAG_SCROLLABLE);
-            lv_disp_load_scr(boot_blank);
+            ui_ext_boot_video_early_start();   // loads + displays the first frame immediately
         }
         lvgl_unlock();  // Release lock so the startup screen can be rendered immediately
     }
-    ESP_LOGI(TAG, "Startup screen displayed (%s)", show_logo_page ? "logo" : "black, video intro skips logo");
+    ESP_LOGI(TAG, "Startup screen displayed (%s)", show_logo_page ? "logo" : "boot video (early start)");
 
     // Force LVGL to flush the startup screen to the display immediately
     // Give LVGL task multiple chances to complete rendering
     for (int i = 0; i < 3; i++) {
         vTaskDelay(1);  // Each delay allows one LVGL task iteration
     }
+
+    /* 7.1 Initialize Bluetooth stack BEFORE theme/UI to claim internal RAM early
+       (the boot video is already playing while this runs) */
+    elm327_ble_ensure_stack_init();
 
     ESP_LOGI(TAG, "Starting theme load");
     // Step 2: Load theme and create other UI elements (logo already visible)
@@ -445,4 +441,8 @@ void app_main(void)
     if (valid_task_started != pdPASS) {
         ESP_LOGW(TAG, "Failed to create OTA validity task");
     }
+
+    /* 11. All startup initialization is done: the boot video (if playing) may now hand over
+       to the gauge page once it has played at least BOOT_VIDEO_MIN_MS (2 s). */
+    ui_ext_boot_mark_init_done();
 }

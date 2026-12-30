@@ -52,6 +52,8 @@ void ui_ext_showroom_tick(bool is_slave); // the whole showroom state machine (m
 
 /* ---- Boot animation / video / intro ---- */
 bool ui_ext_boot_video_tick(void);        // video boot mode; returns true to make my_timerMain return early
+void ui_ext_boot_video_early_start(void); // app_main: show/play the boot video as early as LVGL is up (before UI init)
+void ui_ext_boot_mark_init_done(void);    // app_main ends: init complete → video may hand over to the gauge page
 void ui_ext_intro_tick(bool is_slave);    // RACE/AS/ONE boot animation state machine
 void ui_ext_no_signal_update(bool signal_ok); // "NO SIGNAL" overlay on gauge pages
 
