@@ -336,6 +336,35 @@ uint32_t boot_block_player_get_duration_ms(void) {
     return s_state.manifest.duration_ms;
 }
 
+// Rewind the animation back to the first frame (used to loop short boot videos).
+// The canvas is cleared to black before the first frame is decoded so frames that
+// only carry changes do not leave the previous loop's leftovers on screen.
+bool boot_block_player_rewind(void) {
+    if (!s_state.active || !s_state.canvas_obj || !s_state.canvas_buf) return false;
+
+    close_stream();
+    if (!load_stream()) {
+        s_state.finished = true;
+        return false;
+    }
+
+    lv_canvas_fill_bg(s_state.canvas_obj, lv_color_black(), LV_OPA_COVER);
+    s_state.finished = false;
+    s_state.next_frame_index = 0;
+    s_state.next_frame_due_ms = 0;
+
+    if (!apply_next_frame()) {
+        ESP_LOGW(TAG, "rewind: first frame decode failed");
+        s_state.finished = true;
+        close_stream();
+        return false;
+    }
+    s_state.next_frame_index = 1;
+    s_state.next_frame_due_ms = s_state.frame_interval_ms;
+    lv_obj_invalidate(s_state.canvas_obj);
+    return true;
+}
+
 void boot_block_player_update(uint32_t elapsed_ms) {
     if (!s_state.active || s_state.finished) return;
 

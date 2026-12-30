@@ -303,22 +303,36 @@ void app_main(void)
     elm327_ble_ensure_stack_init();
 
     /* 7. Start UI - Logo displayed first, then theme loading */
-    // Step 1: Show logo immediately (before theme loading)
-    ESP_LOGI(TAG, "Creating and displaying logo page");
+    // Step 1: Show the startup screen immediately (before theme loading).
+    // VIDEO intro (intro_enable == 2) skips the SKY GAUGE logo page: show a plain black
+    // placeholder until ui_ext_boot_video_tick() switches to the boot animation.
+    ESP_LOGI(TAG, "Creating startup screen");
+    bool show_logo_page = true;
     if (lvgl_lock(-1)) {
         lv_disp_t * dispp = lv_disp_get_default();
         lv_theme_t * theme = lv_theme_default_init(dispp, lv_palette_main(LV_PALETTE_BLUE), lv_palette_main(LV_PALETTE_RED),
                                                    false, LV_FONT_DEFAULT);
         lv_disp_set_theme(dispp, theme);
-        extern void ui_ScreenPageLogo_screen_init(void);
-        extern lv_obj_t * ui_ScreenPageLogo;
-        ui_ScreenPageLogo_screen_init();
-        lv_disp_load_scr(ui_ScreenPageLogo);
-        lvgl_unlock();  // Release lock so logo can be rendered immediately
+        if (nvs_intro_enable_get() != 2) {
+            extern void ui_ScreenPageLogo_screen_init(void);
+            extern lv_obj_t * ui_ScreenPageLogo;
+            ui_ScreenPageLogo_screen_init();
+            lv_disp_load_scr(ui_ScreenPageLogo);
+        } else {
+            show_logo_page = false;
+            lv_obj_t *boot_blank = lv_obj_create(NULL);
+            lv_obj_set_style_bg_color(boot_blank, lv_color_black(), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(boot_blank, LV_OPA_COVER, LV_PART_MAIN);
+            lv_obj_set_style_border_width(boot_blank, 0, LV_PART_MAIN);
+            lv_obj_set_style_radius(boot_blank, 0, LV_PART_MAIN);
+            lv_obj_clear_flag(boot_blank, LV_OBJ_FLAG_SCROLLABLE);
+            lv_disp_load_scr(boot_blank);
+        }
+        lvgl_unlock();  // Release lock so the startup screen can be rendered immediately
     }
-    ESP_LOGI(TAG, "Logo page displayed, yielding to LVGL task");
+    ESP_LOGI(TAG, "Startup screen displayed (%s)", show_logo_page ? "logo" : "black, video intro skips logo");
 
-    // Force LVGL to flush the logo to screen immediately
+    // Force LVGL to flush the startup screen to the display immediately
     // Give LVGL task multiple chances to complete rendering
     for (int i = 0; i < 3; i++) {
         vTaskDelay(1);  // Each delay allows one LVGL task iteration

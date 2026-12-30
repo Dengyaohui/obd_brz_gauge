@@ -92,6 +92,9 @@ static volatile bool s_boot_video_failed = false;
 static int64_t s_boot_video_start_us = 0;
 static lv_obj_t *s_boot_video_screen = NULL;
 static lv_timer_t *s_boot_video_timer = NULL;
+// 开机动画最短显示时长（ms）：动画本身比这个短时循环重播，直到累计播满为止
+#define BOOT_VIDEO_MIN_MS 2000u
+static uint32_t s_boot_video_played_ms = 0;
 static bool    s_boot_done = false;
 
 // Video sync signals (reuses intro_step; values >5 never trigger RACE/AS/ONE rendering)
@@ -217,7 +220,15 @@ static void boot_video_timer_cb(lv_timer_t *t)
     uint32_t elapsed_ms = (uint32_t)((now_us - s_boot_video_start_us) / 1000);
     boot_block_player_update(elapsed_ms);
     if (boot_block_player_is_finished()) {
-        ESP_LOGD(TAG, "Boot video finished");
+        // 开机动画至少显示 BOOT_VIDEO_MIN_MS 毫秒：不够就从头循环重播（showroom 演示模式不受影响）
+        uint32_t total_ms = s_boot_video_played_ms + elapsed_ms;
+        if (!s_showroom_active && total_ms < BOOT_VIDEO_MIN_MS && boot_block_player_rewind()) {
+            s_boot_video_played_ms = total_ms;
+            s_boot_video_start_us = esp_timer_get_time();
+            ESP_LOGI(TAG, "Boot video loop: %u/%u ms", (unsigned)total_ms, (unsigned)BOOT_VIDEO_MIN_MS);
+            return;
+        }
+        ESP_LOGI(TAG, "Boot video finished: played %u ms", (unsigned)total_ms);
         s_boot_video_active = false;
         s_boot_video_ready = false;
         boot_block_player_destroy();
@@ -424,6 +435,7 @@ void ui_ext_showroom_tick(bool is_slave)
             lv_scr_load(s_showroom_video_scr);
             s_boot_video_active = true;
             s_boot_video_start_us = esp_timer_get_time();
+            s_boot_video_played_ms = 0;
             if (!s_boot_video_timer)
                 s_boot_video_timer = lv_timer_create(boot_video_timer_cb, 33, NULL);
         }
@@ -539,12 +551,6 @@ bool ui_ext_boot_video_tick(void)
     bool want_video = (intro_val == 2);
     if (s_boot_done || s_showroom_active || s_boot_video_done || !want_video) return false;
 
-    // show the Logo for 1 second first, then enter the video
-    static int64_t s_video_logo_start_us = 0;
-    if (s_video_logo_start_us == 0) s_video_logo_start_us = esp_timer_get_time();
-    int64_t logo_el_ms = (esp_timer_get_time() - s_video_logo_start_us) / 1000;
-    if (logo_el_ms < 1000) return true;  // Logo still showing, skip
-
     // Phase 1: prepare the video (single app-flashed boot_block slot)
     if (!s_boot_video_ready && !s_boot_video_active && s_boot_video_screen == NULL) {
         boot_block_player_set_paths("/bootmedia/boot_block.txt", "/bootmedia/boot_block.bin");
@@ -616,8 +622,9 @@ bool ui_ext_boot_video_tick(void)
             lv_scr_load(s_boot_video_screen);  // switch screens only now, keeping the Logo until the last moment
             s_boot_video_active = true;
             s_boot_video_start_us = esp_timer_get_time();
+            s_boot_video_played_ms = 0;
             s_boot_video_timer = lv_timer_create(boot_video_timer_cb, 33, NULL);
-            ESP_LOGD(TAG, "Boot video started");
+            ESP_LOGI(TAG, "Boot video started");
         }
     }
     if (s_boot_video_active || s_boot_video_ready) return true;

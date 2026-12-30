@@ -21,6 +21,9 @@ bool boot_block_player_get_canvas_size(uint16_t *out_width, uint16_t *out_height
 // Call every frame with the milliseconds elapsed since boot to advance the animation
 void boot_block_player_update(uint32_t elapsed_ms);
 
+// Rewind the animation back to the first frame (used to loop short boot videos)
+bool boot_block_player_rewind(void);
+
 // Get the total animation duration (ms)
 uint32_t boot_block_player_get_duration_ms(void);
 
