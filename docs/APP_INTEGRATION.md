@@ -119,14 +119,22 @@ The device keeps only one active boot animation image. The app may still store m
 - Video trim: choose start and end timestamps before encoding
 - Safe area: circular preview overlay recommended, because corners are clipped on the round screen
 - Size budget: the final encoded package must fit the `bootmedia` partition
-- Update transaction: the device stages `boot_block.txt.new` and `boot_block.bin.new`, then commits them atomically into the single active slot
+- Update transaction (single slot, in place): the device verifies the SHA-256 of the complete upload in RAM first, then erases the manifest sector, writes the animation data at `0x1000`, and writes the manifest last. There is no backup slot — if power is lost mid-write the next boot finds no valid animation and falls back to the RACE intro; re-upload or re-flash `bootmedia.bin` to recover.
+- Playback timing (`duration_ms` in the manifest, written by the app / factory image):
+  - shorter than 2 s: the clip loops until it has played 2 s, then the gauge page opens as soon as startup initialization is done
+  - 2 s or longer: every round is played to the end; when a round ends and initialization is done the gauge page opens, otherwise the clip loops whole rounds until it is
+  - uploading always replaces the factory animation; the animation that is on the device is the one that plays
 
 - 画布尺寸：`360x360`
 - 比例：锁定 `1:1`
 - 裁切：先选起止时间，再编码
 - 安全区：建议显示圆形预览遮罩，因为圆屏四角会被裁掉
 - 大小限制：最终编码包必须放得进 `bootmedia` 分区
-- 更新事务：设备先写入 `boot_block.txt.new` 和 `boot_block.bin.new`，再原子切换到唯一生效槽位
+- 更新事务（单槽位、原地写入）：设备先在 RAM 中校验整包 SHA-256，通过后擦除 manifest 扇区，把动画数据写到 `0x1000`，最后写回 manifest。没有备份槽位：写到一半断电会导致下次开机找不到有效动画，此时回退播放 RACE 文字动画，重新上传或重烧 `bootmedia.bin` 即可恢复
+- 播放时长规则（`duration_ms` 由 App 写入 manifest，出厂动画自带）：
+  - 短于 2 秒：循环播放到累计满 2 秒，且开机初始化完成后立即进入仪表页
+  - 2 秒及以上：每一轮完整播完，轮次结束时若初始化已完成则进入仪表页，否则继续整轮循环直到满足
+  - 上传成功即替换出厂动画；设备上当前存的那份动画就是开机会播放的动画
 
 ## BLE OTA service / BLE OTA 服务
 
@@ -164,7 +172,7 @@ For faster transfers, the device supports BLE handshake + WiFi data transfer:
    - Port: `80`
 3. **BLE 通知 APP**：设备通过 status characteristic 返回 JSON：
    ```json
-   {"ssid":"OBD-Gauge-OTA-ABCD","password":"obd2024","ip":"192.168.4.1","token":"a1b2c3d4e5f6a7b8","port":80}
+   {"ssid":"OBD-Gauge-OTA-ABCD","password":"88888888","ip":"192.168.4.1","token":"a1b2c3d4e5f6a7b8","port":80}
    ```
 4. **APP 连接 WiFi**：连接到设备 SoftAP
 5. **HTTP 上传**：
@@ -220,7 +228,7 @@ BLE status characteristic 会同步 WiFi OTA 状态：
 ### Security / 安全性
 
 - Token 每次 OTA 随机生成，防止未授权访问
-- WiFi 使用 WPA2-PSK 加密（密码 `obd2024`）
+- WiFi 使用 WPA2-PSK 加密（密码 `88888888`，与 OTA 页面显示一致）
 - SHA256 校验确保数据完整性
 
 ## NAS release layout / NAS 发布目录

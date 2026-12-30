@@ -85,7 +85,8 @@ static int64_t s_intro_start_us = 0;
 static bool    s_intro_shown = false;
 static volatile bool s_boot_video_active = false;
 static volatile bool s_boot_video_done = false;
-static volatile bool s_boot_video_ready = false;
+// showroom only: the video slot's player is created and ready, not started yet
+static volatile bool s_showroom_video_ready = false;
 // VIDEO 模式下动画资源加载失败（manifest 损坏 / 分区缺失 / 播放器初始化失败）。
 // 置位后开机流程回退去播 RACE 文字动画，避免"闪一下 Logo 就进 UI"。
 static volatile bool s_boot_video_failed = false;
@@ -94,7 +95,8 @@ static lv_obj_t *s_boot_video_screen = NULL;
 static lv_timer_t *s_boot_video_timer = NULL;
 // 开机动画最短显示时长（ms）：动画本身比这个短时循环重播，直到累计播满为止
 #define BOOT_VIDEO_MIN_MS 2000u
-static uint32_t s_boot_video_played_ms = 0;
+// 当前轮开始之前已经播过的累计时长（毫秒）；当前轮用时 = now - s_boot_video_start_us
+static uint32_t s_boot_video_accum_ms = 0;
 static bool    s_boot_done = false;
 // app_main 的全部初始化是否已经完成（见 ui_ext_boot_mark_init_done）。开机视频至少播满
 // BOOT_VIDEO_MIN_MS 且此标志为真之后才退出并进入仪表页；否则继续循环播放。
@@ -133,7 +135,7 @@ static void showroom_load_slot(uint8_t slot)
     uint8_t page = showroom_slot_to_page(slot);
     if (page == 0) {
         // Video page
-        if (s_boot_video_ready || s_boot_video_active) return;  // already loaded
+        if (s_showroom_video_ready || s_boot_video_active) return;  // already loaded
         // Single boot animation slot: the boot_block flashed via the phone app.
         boot_block_player_set_paths("/bootmedia/boot_block.txt", "/bootmedia/boot_block.bin");
         if (boot_media_mount()) {
@@ -146,7 +148,7 @@ static void showroom_load_slot(uint8_t slot)
             lv_obj_clear_flag(s_showroom_video_scr, LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_t *canvas = NULL;
             if (boot_block_player_create(s_showroom_video_scr, &canvas)) {
-                s_boot_video_ready = true;
+                s_showroom_video_ready = true;
             } else {
                 lv_obj_del(s_showroom_video_scr);
                 s_showroom_video_scr = NULL;
@@ -217,7 +219,7 @@ static void boot_video_finish(uint32_t total_ms)
     ESP_LOGI(TAG, "Boot video finished: played %u ms (init %s)", (unsigned)total_ms,
              s_boot_init_done ? "done" : "pending");
     s_boot_video_active = false;
-    s_boot_video_ready = false;
+    s_showroom_video_ready = false;
     boot_block_player_destroy();
     if (s_boot_video_timer) { lv_timer_del(s_boot_video_timer); s_boot_video_timer = NULL; }
 
@@ -236,33 +238,51 @@ static void boot_video_finish(uint32_t total_ms)
     }
 }
 
+// 正常开机（非 showroom）现在是否可以离开动画页：累计播够最短时长且系统初始化完成。
+static bool boot_video_may_leave(uint32_t total_ms)
+{
+    return total_ms >= BOOT_VIDEO_MIN_MS && s_boot_init_done;
+}
+
 // Dedicated high-rate timer for video (33ms ≈ 30fps)
+//
+// 播放规则（正常开机，一轮时长 = manifest.duration_ms，由 app 写入 / 出厂动画自带）：
+//   - 短片（一轮 < 2 秒）：循环重播，累计满 2 秒且初始化完成后离开（允许在一轮中间离开）；
+//     2 秒时初始化还没完成就继续循环，完成后再离开。
+//   - 长片（一轮 ≥ 2 秒）：每一轮必须完整播完，只在轮次结束时判断；能进就进，否则整轮重播，
+//     直到某一轮结束时初始化已完成。
+// 展厅模式另有规则：只播一轮，停在最后一帧，由展厅状态机切到下一屏。
 static void boot_video_timer_cb(lv_timer_t *t)
 {
     if (!s_boot_video_active) return;
+
     int64_t now_us = esp_timer_get_time();
     uint32_t elapsed_ms = (uint32_t)((now_us - s_boot_video_start_us) / 1000);
     boot_block_player_update(elapsed_ms);
-    uint32_t total_ms = s_boot_video_played_ms + elapsed_ms;
+    uint32_t total_ms = s_boot_video_accum_ms + elapsed_ms;
 
-    if (boot_block_player_is_finished()) {
-        // 本轮播完：只有「累计 ≥ 2 秒 且 系统初始化已完成」（showroom 除外）才退出，
-        // 否则从头再播一轮，直到两个条件都满足。
-        bool can_finish = s_showroom_active ||
-                          (total_ms >= BOOT_VIDEO_MIN_MS && s_boot_init_done);
-        if (!can_finish && boot_block_player_rewind()) {
-            s_boot_video_played_ms = total_ms;
-            s_boot_video_start_us = esp_timer_get_time();
-            ESP_LOGI(TAG, "Boot video loop: %u/%u ms (init %s)", (unsigned)total_ms,
-                     (unsigned)BOOT_VIDEO_MIN_MS, s_boot_init_done ? "done" : "pending");
-            return;
-        }
-        boot_video_finish(total_ms);
+    if (s_showroom_active) {
+        if (boot_block_player_is_finished()) boot_video_finish(total_ms);
         return;
     }
 
-    // 还没播完，但已累计满 2 秒且初始化完成：立即进入仪表页，不再等这一轮结束
-    if (!s_showroom_active && total_ms >= BOOT_VIDEO_MIN_MS && s_boot_init_done) {
+    if (boot_block_player_is_finished()) {
+        // 本轮完整播完（播放器按 duration_ms 计时，最后一帧也显示满帧间隔）。
+        if (boot_video_may_leave(total_ms) || !boot_block_player_rewind()) {
+            boot_video_finish(total_ms);
+            return;
+        }
+        s_boot_video_accum_ms = total_ms;
+        s_boot_video_start_us = esp_timer_get_time();
+        ESP_LOGI(TAG, "Boot video loop: %u ms played, clip %u ms (init %s)",
+                 (unsigned)total_ms, (unsigned)boot_block_player_get_duration_ms(),
+                 s_boot_init_done ? "done" : "pending");
+        return;
+    }
+
+    // 短片才允许在一轮中间离开：累计满 2 秒且初始化完成即可进入仪表页。
+    // 长片（≥ 2 秒）不许中途打断，只能等上面「本轮播完」的分支再判断。
+    if (boot_block_player_get_duration_ms() < BOOT_VIDEO_MIN_MS && boot_video_may_leave(total_ms)) {
         boot_video_finish(total_ms);
     }
 }
@@ -299,7 +319,7 @@ static bool boot_video_begin_playback(void)
     lv_scr_load(s_boot_video_screen);
     s_boot_video_active = true;
     s_boot_video_start_us = esp_timer_get_time();
-    s_boot_video_played_ms = 0;
+    s_boot_video_accum_ms = 0;
     s_boot_video_timer = lv_timer_create(boot_video_timer_cb, 33, NULL);
     ESP_LOGI(TAG, "Boot video started");
     return true;
@@ -490,7 +510,7 @@ void ui_ext_showroom_tick(bool is_slave)
             // clean up the current slot
             uint8_t old_page = showroom_slot_to_page(s_showroom_slot);
             if (old_page == 0 && s_boot_video_active) {
-                s_boot_video_active = false; s_boot_video_ready = false;
+                s_boot_video_active = false; s_showroom_video_ready = false;
                 boot_block_player_destroy();
                 // Keep bootmedia mounted for OTA
                 if (s_boot_video_timer) { lv_timer_del(s_boot_video_timer); s_boot_video_timer = NULL; }
@@ -507,11 +527,11 @@ void ui_ext_showroom_tick(bool is_slave)
 
         // animation slot: start playing automatically once the video is ready (runs on both master and slave)
         uint8_t cur_page = showroom_slot_to_page(s_showroom_slot);
-        if (s_showroom_slot == 1 && cur_page == 0 && s_boot_video_ready && !s_boot_video_active) {
+        if (s_showroom_slot == 1 && cur_page == 0 && s_showroom_video_ready && !s_boot_video_active) {
             lv_scr_load(s_showroom_video_scr);
             s_boot_video_active = true;
             s_boot_video_start_us = esp_timer_get_time();
-            s_boot_video_played_ms = 0;
+            s_boot_video_accum_ms = 0;
             if (!s_boot_video_timer)
                 s_boot_video_timer = lv_timer_create(boot_video_timer_cb, 33, NULL);
         }
@@ -535,7 +555,7 @@ void ui_ext_showroom_tick(bool is_slave)
                 // clean up when leaving the current slot
                 if (cur_page == 0 && s_boot_video_active) {
                     s_boot_video_active = false;
-                    s_boot_video_ready = false;
+                    s_showroom_video_ready = false;
                     boot_block_player_destroy();
                     // Keep bootmedia mounted for OTA
                     if (s_boot_video_timer) { lv_timer_del(s_boot_video_timer); s_boot_video_timer = NULL; }
@@ -629,10 +649,10 @@ bool ui_ext_boot_video_tick(void)
     if (nvs_intro_enable_get() != 2) return false;
 
     // Safety net: if the early start did not run (called before it), start now.
-    if (!s_boot_video_active && !s_boot_video_ready && s_boot_video_screen == NULL) {
+    if (!s_boot_video_active && s_boot_video_screen == NULL) {
         boot_video_begin_playback();
     }
-    return s_boot_video_active || s_boot_video_ready;
+    return s_boot_video_active;
 }
 
 // Boot flow / Showroom Intro playback (RACE/AS/ONE).

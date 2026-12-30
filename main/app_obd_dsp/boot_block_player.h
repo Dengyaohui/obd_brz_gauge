@@ -18,10 +18,11 @@ bool boot_block_player_is_finished(void);
 // Get the canvas size
 bool boot_block_player_get_canvas_size(uint16_t *out_width, uint16_t *out_height);
 
-// Call every frame with the milliseconds elapsed since boot to advance the animation
+// Call periodically with the milliseconds elapsed since the start of the current round
+// (a round finishes once elapsed_ms reaches manifest.duration_ms)
 void boot_block_player_update(uint32_t elapsed_ms);
 
-// Rewind the animation back to the first frame (used to loop short boot videos)
+// Rewind the animation back to the first frame for another round (used to loop boot videos)
 bool boot_block_player_rewind(void);
 
 // Get the total animation duration (ms)

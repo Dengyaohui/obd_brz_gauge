@@ -342,11 +342,12 @@ uint32_t boot_block_player_get_duration_ms(void) {
 bool boot_block_player_rewind(void) {
     if (!s_state.active || !s_state.canvas_obj || !s_state.canvas_buf) return false;
 
-    close_stream();
-    if (!load_stream()) {
+    // A finished round keeps stream_data in RAM; only reload if it was released earlier.
+    if (!s_state.stream_data && !load_stream()) {
         s_state.finished = true;
         return false;
     }
+    s_state.stream_offset = 0;
 
     lv_canvas_fill_bg(s_state.canvas_obj, lv_color_black(), LV_OPA_COVER);
     s_state.finished = false;
@@ -382,13 +383,16 @@ void boot_block_player_update(uint32_t elapsed_ms) {
         changed = true;
     }
 
-    if (s_state.next_frame_index >= s_state.manifest.frame_count ||
-        elapsed_ms >= s_state.manifest.duration_ms) {
+    // 一轮时长严格等于 manifest.duration_ms：最后一帧要显示满它自己的帧间隔。
+    // （帧刚解码完就判结束会让一轮少一帧间隔：fps=15 时 30 帧/2000ms 的片子在 ~1914ms
+    //  就"播完"，开机逻辑据此会误以为不足 2 秒而多循环一轮。）
+    if (elapsed_ms >= s_state.manifest.duration_ms) {
         ESP_LOGD(TAG, "finished: frame=%u/%u elapsed=%ums dur=%ums",
                  s_state.next_frame_index, s_state.manifest.frame_count,
                  elapsed_ms, s_state.manifest.duration_ms);
         s_state.finished = true;
-        close_stream();
+        // 保留 stream_data 供 rewind() 直接在内存中重播，不必每轮重新读 flash / 重新分配。
+        // 真正的释放交给 boot_block_player_destroy() -> close_stream()。
     }
 
     if (changed && s_state.canvas_obj) {
